@@ -424,15 +424,19 @@ export class RoomView extends ItemView {
         const n = s.h.file.basename
         g.fillText(n.length > 18 ? `${n.slice(0, 17)}…` : n, Math.max(50, Math.min(w - 50, s.x)), s.y - 15)
       }
+      // The topic sits in the middle, in a circle that gets wider for long words.
+      g.font = '600 12px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
+      let topic = this.query
+      while (topic.length > 2 && g.measureText(topic).width > Math.min(150, w * 0.32)) topic = `${topic.slice(0, -2)}…`
+      const half = Math.max(34, g.measureText(topic).width / 2 + 14)
       g.beginPath()
-      g.arc(w / 2, h / 2, 34, 0, 7)
+      g.roundRect(w / 2 - half, h / 2 - 34, half * 2, 68, 34)
       g.fillStyle = '#10243a'
       g.fill()
       g.strokeStyle = '#27c9ea'
       g.stroke()
       g.fillStyle = '#fff'
-      g.font = '600 12px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
-      g.fillText(this.query.slice(0, 10), w / 2, h / 2 + 4)
+      g.fillText(topic, w / 2, h / 2 + 4)
     }
     draw()
     const ro = new ResizeObserver(() => (c.isConnected ? draw() : ro.disconnect()))
