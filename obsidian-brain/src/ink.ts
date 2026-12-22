@@ -120,8 +120,10 @@ export class InkView extends TextFileView {
   private pdfs = new Map<string, Promise<any>>()
   private images = new Map<string, Promise<CanvasImageSource & { width: number; height: number }>>()
   private lastPen = 0
-  /** One canvas for the stroke being written, moved to whichever page is written on. */
+  /** One see-through canvas for the marker stroke being written, moved to whichever page is written on. */
   private live = document.createElement('canvas')
+  /** The stroke being written. It isn't part of the page yet, but a repaint has to show it. */
+  private writing: { page: Page; s: Stroke } | null = null
   /** Set while a stroke is being written; ends it without keeping it. */
   private abort: (() => void) | null = null
   /** Two or more fingers are down: they scroll and zoom, none of them writes. */
@@ -173,11 +175,13 @@ export class InkView extends TextFileView {
     return out
   }
   setViewData(data: string, clear: boolean) {
-    // Obsidian may report our own save after more has been written. Loading that would lose the newer strokes.
-    for (const [k, at] of this.mine) if (Date.now() - at > 10_000) this.mine.delete(k)
-    if (!clear && this.doc && this.mine.has(hash(data))) return
+    // Obsidian may report an older state after more has been written. Loading that would lose the newer strokes.
+    for (const [k, at] of this.mine) if (Date.now() - at > 60_000) this.mine.delete(k)
+    const unsaved = (this as unknown as { dirty?: boolean }).dirty || this.writing
+    if (!clear && this.doc && (unsaved || !data.trim() || this.mine.has(hash(data)))) return this.requestSave()
     this.clear()
     this.data = data
+    this.mine.set(hash(data), Date.now())
     try {
       const d = data.trim() ? read(data) : emptyDoc()
       if (!d.pages.length) d.pages.push(newPage())
@@ -203,6 +207,7 @@ export class InkView extends TextFileView {
     this.free(this.sheet)
     this.sheet.empty()
     this.abort = null
+    this.writing = null
     this.mine.clear()
   }
   /** iPadOS gives canvas memory back late unless the canvas is shrunk first. */
@@ -298,8 +303,9 @@ export class InkView extends TextFileView {
     const width = Math.round(Math.min(cw * Math.min(devicePixelRatio || 1, 2), Math.sqrt((MAX_PIXELS * W) / page.h)))
     const bg = page.bg ? await this.background(page.bg, width).catch(() => null) : null
     if (!c.isConnected) return
-    c.width = width
-    c.height = Math.round((width * page.h) / W)
+    const height = Math.round((width * page.h) / W)
+    // A new size means new memory, which iPadOS gives back late. Everything is painted over anyway.
+    if (c.width !== width || c.height !== height) { c.width = width; c.height = height }
     this.drawPage(c, page, bg)
     if (page.bg && !bg) {
       const g = c.getContext('2d')!
@@ -316,6 +322,8 @@ export class InkView extends TextFileView {
     drawPaper(g, page.bg ? 'leer' : this.doc!.paper, page.h, dark)
     if (bg) g.drawImage(bg, 0, 0, W, page.h)
     for (const s of page.s) drawStroke(g, s, dark)
+    const w = this.writing
+    if (w?.page === page && w.s.t === 'pen') drawStroke(g, w.s, dark)
   }
 
   /** Files behind some of the pages have a new path. */
@@ -373,7 +381,8 @@ export class InkView extends TextFileView {
     let erased = false
     let frame = 0
     let rect: DOMRect
-    const g = live.getContext('2d')!
+    const over = live.getContext('2d')!
+    const base = () => { const c = el.querySelector<HTMLCanvasElement>('canvas.base'); return c?.width ? c : null }
 
     const dark = () => this.doc!.dark && !page.bg
     const pos = (e: PointerEvent) => [((e.clientX - rect.left) / rect.width) * W, ((e.clientY - rect.top) / rect.height) * page.h]
@@ -395,29 +404,25 @@ export class InkView extends TextFileView {
       if (n && Math.hypot(x - s.p[n - 3], y - s.p[n - 2]) < 1) return
       const pr = e.pointerType === 'pen' && e.pressure ? e.pressure : 0.5
       s.p.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100)
-      if (n) segments(g, s, n)
+      // The pen writes straight onto the page. Handing strokes over from a second canvas lost them on a real iPad.
+      const g = s.t === 'marker' ? over : base()?.getContext('2d')
+      if (n && g) segments(g, s, n)
     }
     const end = (keep: boolean) => {
       if (id < 0) return
       id = -1
       this.abort = null
-      if (stroke && keep && stroke.p.length) {
-        page.s = [...before, stroke]
-        const c = el.querySelector<HTMLCanvasElement>('canvas.base')
-        if (c?.width) {
-          const b = c.getContext('2d')!
-          b.setTransform(c.width / W, 0, 0, c.width / W, 0, 0)
-          drawStroke(b, stroke, dark())
-        }
-      }
+      this.writing = null
+      if (stroke && keep && stroke.p.length) page.s = [...before, stroke]
       if (page.s !== before) {
         const [old, now] = [before, page.s]
         const use = (list: Stroke[]) => { page.s = list; void this.paint(this.doc!.pages.indexOf(page)) }
         this.did({ undo: () => use(old), redo: () => use(now) })
       }
+      // The page always shows what is in memory. The marker's canvas is cleared only after that.
+      if (stroke) void this.paint(this.els.indexOf(el)).then(() => { if (!this.writing) over.clearRect(0, 0, W, page.h) })
       stroke = null
       erased = false
-      g.clearRect(0, 0, W, page.h)
     }
 
     el.addEventListener('pointerdown', (e) => {
@@ -426,6 +431,8 @@ export class InkView extends TextFileView {
         this.multi = e.pointerType === 'touch'
         this.abort()
       }
+      // If the end of the last stroke was never reported, it still counts.
+      if (id >= 0 && e.pointerType === 'pen') end(true)
       if (id >= 0 || e.button > 0) return
       if (e.pointerType === 'touch' && (this.multi || !this.finger || performance.now() - this.lastPen < 1000)) return
       if (e.pointerType === 'pen') {
@@ -442,18 +449,25 @@ export class InkView extends TextFileView {
       if (this.tool === 'eraser' || e.buttons & 32) return erase(e)
       const marker = this.tool === 'marker'
       stroke = { t: marker ? 'marker' : 'pen', c: marker ? this.marker : this.color, w: marker ? 26 : this.width, p: [] }
-      const base = el.querySelector<HTMLCanvasElement>('canvas.base')
-      const [w, h] = [base?.width || Math.round(rect.width), base?.height || Math.round(rect.height)]
-      if (live.width !== w || live.height !== h) {
-        live.width = w
-        live.height = h
+      this.writing = { page, s: stroke }
+      const c = base()
+      const g = marker ? over : c?.getContext('2d')
+      const [w, h] = [c?.width || Math.round(rect.width), c?.height || Math.round(rect.height)]
+      if (marker) {
+        if (live.width !== w || live.height !== h) {
+          live.width = w
+          live.height = h
+        }
+        live.className = 'live marker'
+        if (live.parentElement !== el) el.append(live)
+        over.setTransform(w / W, 0, 0, w / W, 0, 0)
+        over.clearRect(0, 0, W, page.h)
       }
-      live.className = marker ? 'live marker' : 'live'
-      if (live.parentElement !== el) el.append(live)
-      g.setTransform(w / W, 0, 0, w / W, 0, 0)
-      g.clearRect(0, 0, W, page.h)
-      g.lineCap = g.lineJoin = 'round'
-      g.strokeStyle = inkColor(stroke.c, dark())
+      if (g) {
+        g.setTransform(w / W, 0, 0, w / W, 0, 0)
+        g.lineCap = g.lineJoin = 'round'
+        g.strokeStyle = inkColor(stroke.c, dark())
+      }
       add(e)
     })
     el.addEventListener('pointermove', (e) => {

@@ -187,6 +187,46 @@ const parts = {
     ok('nach einem kaputten Update läuft die alte Version weiter')
   },
 
+  async striche({ pg, ok, cmd, pause, pen }) {
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    await pause(400)
+    const b = await pg.locator('.brain-ink-page').first().boundingBox()
+    const line = (y) => Array.from({ length: 20 }, (_, i) => [b.x + 150 + i * 8, b.y + y])
+    // What can be seen on screen, not only what is stored.
+    const seen = (y) => pg.evaluate((y) => { const el = document.querySelector('.brain-ink-page'), c = el.querySelector('canvas.base'), k = c.width / el.clientWidth, d = c.getContext('2d').getImageData(200 * k, (y - 6) * k, 40 * k, 12 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n > 20 }, y)
+    const stored = () => pg.evaluate(() => app.workspace.getLeavesOfType('brain-ink')[0].view.doc.pages[0].s.length)
+    const ys = [205, 245, 285, 325]
+    for (const [i, y] of ys.entries()) {
+      await pen(line(y))
+      for (const old of ys.slice(0, i + 1)) assert(await seen(old), `Strich bei ${old} fehlt nach Strich ${i + 1}`)
+    }
+    assert.equal(await stored(), 4)
+    ok('alle Striche bleiben sichtbar, wenn der nächste kommt')
+
+    // Obsidian reports old states of the file late, before and after saving.
+    const late = (t) => pg.evaluate((t) => app.workspace.getLeavesOfType('brain-ink')[0].view.setViewData(t, false), t)
+    const empty = JSON.stringify({ v: 1, paper: 'liniert', dark: false, pages: [{ h: 1414, s: [] }] })
+    for (const t of ['', empty]) { await late(t); assert.equal(await stored(), 4) }
+    await pause(2800)
+    await late('')
+    assert.equal(await stored(), 4)
+    await pause(2500)
+    assert.equal(await pg.evaluate(async () => JSON.parse(await app.vault.adapter.read(app.workspace.getLeavesOfType('brain-ink')[0].view.file.path)).pages[0].s.length), 4)
+    ok('spät gemeldete alte Stände löschen nichts')
+
+    // The end of a stroke gets lost, then the pencil comes down again.
+    await pg.evaluate(() => {
+      const el = document.querySelector('.brain-ink-page'), r = el.getBoundingClientRect()
+      const ev = (type, id, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'pen', pressure: 0.5, buttons: 1, clientX: r.x + x, clientY: r.y + y, bubbles: true, cancelable: true }))
+      for (const [id, y] of [[71, 365], [72, 405]]) { ev('pointerdown', id, 150, y); for (let x = 160; x < 300; x += 10) ev('pointermove', id, x, y) }
+      ev('pointerup', 72, 300, 405)
+    })
+    assert.equal(await stored(), 6)
+    assert((await seen(365)) && (await seen(405)) && (await seen(205)))
+    ok('ein Strich ohne gemeldetes Ende bleibt auch')
+  },
+
   async sortieren({ pg, ok, shot, cmd, pause }) {
     await fill(pg)
     const paths = () => pg.evaluate(() => app.vault.getFiles().filter((f) => f.extension === 'pdf').map((f) => f.path).sort())
