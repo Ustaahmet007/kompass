@@ -360,12 +360,14 @@ export class RoomView extends ItemView {
     for (const r of this.plugin.settings.recent) chips.createEl('button', { text: r }).onclick = () => find(r)
     if (!this.query) return
     const info = this.body.createDiv({ cls: 'brain-dim lead', text: 'Suche …' })
-    const hits = await search(this.app, this.query, this.plugin.pdf, (m) => run === this.run && info.setText(m))
+    const hits = await search(this.app, this.query, this.plugin.pdf, (nr, of) => run === this.run && info.setText(`Lese PDFs zum ersten Mal (${nr} von ${of}) …`))
     if (run !== this.run) return
     const shown = hits.slice(0, 24)
     const own = new Set(shown.map((h) => h.file.path))
     const pairs = links(this.app).filter(([a, b]) => own.has(a) && own.has(b))
-    info.setText(hits.length ? `${plural(hits.length, 'Fundstelle', 'Fundstellen')}, ${plural(pairs.length, 'Verbindung', 'Verbindungen')} untereinander` : `Nichts gefunden zu „${this.query}".`)
+    const scans = this.plugin.pdf.scans().length
+    info.setText((hits.length ? `${plural(hits.length, 'Fundstelle', 'Fundstellen')}, ${plural(pairs.length, 'Verbindung', 'Verbindungen')} untereinander.` : `Nichts gefunden zu „${this.query}".`)
+      + (scans ? ` Bei ${plural(scans, 'PDF', 'PDFs')} mit Handschrift oder Scans zählt nur der Name.` : ''))
     if (!hits.length) return
     const split = this.body.createDiv('brain-split')
     this.web(split.createDiv('brain-web').createEl('canvas'), shown, pairs)

@@ -50,12 +50,16 @@ const parts = {
     await nav('Projekt-Labor')
     assert((await text()).includes('Wetterstation') && !(await text()).includes('Portfolio'))
 
+    // A PDF is remembered right after reading it, as iPadOS may close the app at any time.
+    await pg.evaluate(() => brain.pdf.get(app.vault.getAbstractFileByPath('Physik/Skript.pdf')))
+    assert.equal(JSON.parse(await note('.obsidian/plugins/brain-zentrale/pdf-index.json'))['Physik/Skript.pdf'].pages, 2)
     await nav('Recherche')
     await pg.fill('.brain-input input', 'resonanz')
     await pg.press('.brain-input input', 'Enter')
     await pg.waitForSelector('.brain-hit')
     const hits = await pg.textContent('.brain-hits')
     assert(hits.includes('Resonanzkatastrophe') && !hits.includes('[['))
+    assert((await text()).includes('Bei 1 PDF mit Handschrift oder Scans zählt nur der Name.'))
     await pause(300)
     await shot('recherche')
     ok('Recherche findet Text in einem echten PDF')
@@ -138,20 +142,26 @@ const parts = {
     ok('ein Finger dreht, zwei Finger zoomen, die Seitenleiste bleibt zu')
     await pg.click('text=Ansicht zurücksetzen')
     await pause(400)
-    const tap = async (path) => {
-      const s = await pg.evaluate((path) => { const v = app.workspace.getLeavesOfType('brain-universe')[0].view, s = v.scene, r = v.canvas.getBoundingClientRect(); const p = s.pts.find((p) => (path ? p.file?.path === path : p.file?.extension === 'md' && p.sx > 150 && p.sx < 900 && p.sy > 100 && p.sy < 500 && s.hit(p.sx, p.sy) === p)); return { x: p.sx + r.left, y: p.sy + r.top, path: p.file.path } }, path)
+    /** Taps a star that is in full view, given by its path or just the kind of file. */
+    const tap = async (want) => {
+      const s = await pg.evaluate((want) => { const v = app.workspace.getLeavesOfType('brain-universe')[0].view, s = v.scene, r = v.canvas.getBoundingClientRect(); const p = s.pts.find((p) => [p.file?.path, p.file?.extension].includes(want) && p.sx > 150 && p.sx < 900 && p.sy > 100 && p.sy < 500 && s.hit(p.sx, p.sy) === p); return { x: p.sx + r.left, y: p.sy + r.top, path: p.file.path } }, want)
       await touch('touchStart', [[s.x, s.y]])
       await touch('touchEnd', [])
       await pause(700)
       return s.path
     }
-    const path = await tap()
+    const path = await tap('md')
     const one = await active()
     assert.equal(one[1], path)
     await cmd('universum')
     await tap(path)
     assert.deepEqual(await active(), one)
     ok('Antippen öffnet die Notiz, beim zweiten Mal im selben Tab')
+    await cmd('universum')
+    const heft = await tap('pdf')
+    assert.equal((await active())[1], heft)
+    await pg.waitForSelector('.workspace-leaf.mod-active .pdfViewer .page canvas')
+    ok('auch PDFs sind Sterne und gehen beim Antippen auf')
   },
 
   async stift({ pg, ok, shot, cmd, pause, pen, touch }) {
@@ -360,6 +370,23 @@ const parts = {
     assert.deepEqual(api.sent.at(-1).body.messages.at(-2).content.map((x) => x.type), ['fallback', 'tool_use'])
     assert(!(await has('Kaputt.md')))
     ok('halbe Notizen werden nie geschrieben, auch nicht beim Modellwechsel')
+
+    const use = (id, name, input) => ({ type: 'tool_use', id, name, input })
+    api.say([use('l', 'notiz_lesen', { pfad: 'Physik/Heft.pdf' }), use('s', 'notizen_suchen', { suche: 'Pendel' })], 'tool_use')
+    api.say([use('p', 'pdf_ansehen', { pfad: 'Physik/Heft.pdf' }), use('q', 'pdf_ansehen', { pfad: 'Physik/Heft.pdf', ab_seite: 7 }), use('r', 'pdf_ansehen', { pfad: 'Physik/Heft.pdf', ab_seite: 9 })], 'tool_use')
+    for (let i = 0; i < 4; i++) api.say([use(`v${i}`, 'pdf_ansehen', { pfad: 'Physik/Heft.pdf' })], 'tool_use')
+    api.say([use('w', 'pdf_ansehen', { pfad: 'Physik/Heft.pdf' })], 'tool_use')
+    api.say('Das ist eine Schwingung.')
+    await ask('Was steht in meinem Heft?')
+    await idle()
+    const res2 = api.sent.at(-1).body.messages.flatMap((x) => (Array.isArray(x.content) ? x.content : [])).filter((x) => x.type === 'tool_result')
+    const [read, found, p1, p7, p9] = res2.map((x) => x.content)
+    assert(read.includes('pdf_ansehen') && found.startsWith('Nichts gefunden.') && found.includes('Physik/Heft.pdf (8 Seiten)') && !found.includes('Skript'))
+    assert.deepEqual([p1[0].text, p1.length, p7[0].text, p7.length, p9], ['Physik/Heft.pdf, Seite 1 bis 6 von 8', 7, 'Physik/Heft.pdf, Seite 7 bis 8 von 8', 3, 'Diese PDF hat nur 8 Seiten.'])
+    assert.deepEqual(res2.slice(5).map((x) => (x.is_error ? 'genug' : x.content.length - 1)), [6, 6, 6, 4, 'genug'])
+    const seen = await pg.evaluate(async (d) => { const i = new Image(); i.src = `data:image/jpeg;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const px = g.getImageData(0, 0, c.width, c.height).data; let dark = 0, light = 0; for (let k = 0; k < px.length; k += 4) if (px[k] < 90) dark++; else if (px[k] > 240) light++; return { long: Math.max(i.width, i.height), dark: dark > 1000, light: light > dark * 10 } }, p1[1].source.data)
+    assert.deepEqual(seen, { long: 1560, dark: true, light: true })
+    ok('Claude schaut sich Handschrift in PDFs an, höchstens 30 Seiten pro Frage')
 
     for (const [status, type, want] of [[401, 'authentication_error', 'Schlüssel stimmt nicht'], [402, 'billing_error', 'Guthaben ist leer'], [400, 'invalid_request_error', 'zu groß']]) {
       api.fail(status, type, 'zu groß')

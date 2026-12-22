@@ -3,7 +3,7 @@ import { INK_EXT, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { InkView, VIEW_INK, newInk } from './ink'
 import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
-import { PdfIndex } from './search'
+import { PdfIndex } from './pdf'
 import { SHAPES, UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
 
 const VIEW_SIDE = 'brain-side'

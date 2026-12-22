@@ -18,6 +18,18 @@ Damit Updates von selbst kommen: in den BRAT-Einstellungen „Beta-Plugins beim 
 
 Tipp: Das Menü links lässt sich mit der Stecknadel unten fixieren. Dann bleibt es neben der Seite stehen.
 
+## Alte Mitschriften holen
+
+So kommen zum Beispiel alle Hefte aus Goodnotes in den Vault, egal wie viele MB es sind:
+
+1. In Goodnotes die Ordner auswählen → **Exportieren** → **PDF** → in „Dateien" sichern. Heraus kommt eine ZIP, in der die Ordner erhalten bleiben. Nicht das Backup nehmen: Seine `.goodnotes`-Dateien kann nur Goodnotes öffnen.
+2. In der App „Dateien" auf die ZIP tippen. Daneben entsteht ein Ordner.
+3. Diesen Ordner öffnen, die Fächer darin auswählen und in den Vault bewegen: iCloud Drive oder „Auf meinem iPad" → Obsidian → Name des Vaults. Gibt es ein Fach dort schon, nur die PDFs hineinbewegen, damit nichts ersetzt wird.
+
+Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, bekommt seine eigene Farbe. Zum Weiterschreiben eine neue Mitschrift anlegen und das Heft über das Blatt mit dem Plus einfügen.
+
+Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Handschrift in PDFs findet sie nur über den Namen der Datei. Claude kann sich die Seiten aber ansehen.
+
 ## Claude
 
 Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen → Brain eintragen. Er bleibt auf diesem Gerät und landet nicht im Vault.
@@ -25,6 +37,7 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 - Abgerechnet wird nach Verbrauch, getrennt vom Claude-Abo. Das Monatslimit steht am Anfang auf 5 $. Der angezeigte Verbrauch ist geschätzt, die genaue Rechnung steht auf platform.claude.com.
 - Claude bekommt deine Frage, das Gespräch, die Namen der Ordner und die Notizen, die es zum Antworten nachschlägt.
 - Claude kann Notizen und Aufgaben anlegen und ergänzen, aber nichts löschen oder überschreiben.
+- Handgeschriebene PDFs schaut sich Claude als Bilder an, höchstens 30 Seiten pro Frage. Mit Opus kostet das ungefähr einen Cent pro Seite.
 - Voreingestellt ist Opus. Anthropic bewahrt Anfragen daran 30 Tage auf. Sonnet kostet die Hälfte, Haiku noch viel weniger.
 
 ## Mitschreiben

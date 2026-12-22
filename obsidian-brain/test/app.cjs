@@ -83,15 +83,17 @@ exports.start = async (name) => {
 
 const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 exports.iso = iso
-/** A small school vault with a real PDF and a picture. */
+/** A small school vault with a printed PDF, a handwritten one without any text, and a picture. */
 exports.fill = async (pg) => {
   const br = await chromium.launch(), p = await br.newPage()
   await p.setContent('<h1>Schwingungen</h1><p>Die Resonanzkatastrophe tritt bei der Eigenfrequenz auf.</p><p style="page-break-before:always">Seite 2</p>')
   const pdf = (await p.pdf({ format: 'A4' })).toString('base64')
+  await p.setContent(Array.from({ length: 8 }, (_, i) => `<svg width="600" height="800" style="page-break-after:always"><path d="M40 ${200 + i * 30}${' q20 -80 40 0 t40 0'.repeat(6)}" stroke="#123" stroke-width="5" fill="none"/></svg>`).join(''))
+  const ink = (await p.pdf({ format: 'A4', pageRanges: '1-8' })).toString('base64')
   await p.setContent('<body style="font:40px sans-serif">T = 1/f')
   const png = (await p.screenshot()).toString('base64')
   await br.close()
-  await pg.evaluate(async ({ pdf, png, d }) => {
+  await pg.evaluate(async ({ pdf, ink, png, d }) => {
     const v = app.vault, bin = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer
     const T = { Deutsch: ['Erörterung', 'Faust', 'Textanalyse'], Englisch: ['Conditionals', 'Essay'], Mathe: ['Integrale', 'Komplexe Zahlen', 'Matrizen', 'Statistik'], Physik: ['Schwingungen', 'Resonanz', 'Wellen', 'Optik', 'Dämpfung'], FSST: ['Pointer', 'Interrupts', 'Timer', 'Rekursion'], HWE: ['Verstärker', 'Filter', 'Transistor'], KSN: ['Subnetting', 'Routing', 'VLAN'], Geschichte: ['Kalter Krieg', 'Industrialisierung'] }
     for (const [f, names] of Object.entries(T)) {
@@ -103,7 +105,8 @@ exports.fill = async (pg) => {
     await v.create('Projekte/Portfolio.md', '---\nstatus: fertig\n---\n- [ ] alt\n')
     await v.create('Aufgaben.md', `# Aufgaben\n\n- [ ] Physik Test #test 📅 ${d[3]}\n- [ ] Protokoll abgeben 📅 ${d.late}\n- [ ] [[Essay|Vokabeln]] lernen 📅 ${d[0]}\n- [ ] Funktion f(g(x)) üben 📅 ${d[6]}\n`)
     await v.createBinary('Physik/Skript.pdf', bin(pdf))
+    await v.createBinary('Physik/Heft.pdf', bin(ink))
     await v.createBinary('Physik/Tafelbild.png', bin(png))
-  }, { pdf, png, d: { 0: iso(0), 3: iso(3), 6: iso(6), late: iso(-2) } })
+  }, { pdf, ink, png, d: { 0: iso(0), 3: iso(3), 6: iso(6), late: iso(-2) } })
   await exports.pause(400)
 }

@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { App, Events, Notice, TFile, normalizePath, requestUrl } from 'obsidian'
 import { addTask, appendTo, ensureFolder, iso, openTasks } from './data'
-import { PdfIndex, search, textOf } from './search'
+import { isScan, openPdf, pdfPage } from './pdf'
+import { search, textOf } from './search'
 import type BrainPlugin from './main'
 
 type Param = Anthropic.Beta.BetaMessageParam
@@ -141,6 +142,7 @@ async function call(plugin: BrainPlugin, system: string, messages: Param[], live
 const STEPS: Record<string, string> = {
   notizen_suchen: 'sucht in deinen Notizen',
   notiz_lesen: 'liest nach',
+  pdf_ansehen: 'schaut sich Seiten an',
   notiz_anlegen: 'schreibt eine Notiz',
   notiz_ergaenzen: 'ergänzt eine Notiz',
   aufgaben_zeigen: 'schaut deine Aufgaben durch',
@@ -150,9 +152,12 @@ const str = (description: string) => ({ type: 'string', description })
 const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[]): Anthropic.Beta.BetaTool => ({
   name, description, eager_input_streaming: true, input_schema: { type: 'object', properties, required, additionalProperties: false },
 })
+/** Pages Claude may look at in one go and for one question. One page is about 2,200 tokens, with Opus roughly a cent. */
+const LOOK = 6, LOOK_MAX = 30
 const TOOLS = [
-  tool('notizen_suchen', 'Durchsucht Notizen, Mitschriften und PDFs im Vault. Liefert Pfade mit Ausschnitt.', { suche: str('Suchwörter') }, ['suche']),
-  tool('notiz_lesen', 'Liest den Text einer Notiz, Mitschrift oder PDF.', { pfad: str('Pfad im Vault') }, ['pfad']),
+  tool('notizen_suchen', 'Durchsucht Notizen, Mitschriften und PDFs im Vault. Alle Wörter müssen im Namen oder Text vorkommen. Liefert Pfade mit Ausschnitt.', { suche: str('Suchwörter') }, ['suche']),
+  tool('notiz_lesen', 'Liest den Text einer Notiz, Mitschrift oder PDF. Handschrift in PDFs ist darin nicht enthalten.', { pfad: str('Pfad im Vault') }, ['pfad']),
+  tool('pdf_ansehen', `Zeigt dir ${LOOK} Seiten einer PDF als Bilder, für Handschrift, Skizzen und Formeln. Höchstens ${LOOK_MAX} Seiten pro Frage, also schau gezielt.`, { pfad: str('Pfad der PDF'), ab_seite: { type: 'integer', description: 'Erste Seite, weglassen für den Anfang' } }, ['pfad']),
   tool('notiz_anlegen', 'Legt eine neue Markdown-Notiz an. Überschreibt nie eine bestehende.', { pfad: str('Neuer Pfad, z. B. Physik/Schwingungen.md'), inhalt: str('Markdown') }, ['pfad', 'inhalt']),
   tool('notiz_ergaenzen', 'Hängt Text ans Ende einer bestehenden Markdown-Notiz an.', { pfad: str('Pfad der Notiz'), inhalt: str('Markdown') }, ['pfad', 'inhalt']),
   tool('aufgaben_zeigen', 'Listet die offenen Aufgaben und Tests mit Datum.', {}, []),
@@ -167,20 +172,64 @@ export function safeNotePath(raw: string) {
   return p
 }
 
-async function runTool(app: App, pdf: PdfIndex, name: string, input: Record<string, unknown>, done: string[]): Promise<string> {
+/** What the tools share while one question is being answered. */
+interface Job { plugin: BrainPlugin; live: Live; done: string[]; looked: number }
+type Result = Anthropic.Beta.BetaToolResultBlockParam['content']
+
+async function runTool(job: Job, name: string, input: Record<string, unknown>): Promise<Result> {
+  const { plugin: { app, pdf }, live, done } = job
   const arg = (k: string) => {
     if (typeof input[k] !== 'string' || !input[k]) throw new Error(`"${k}" fehlt.`)
     return input[k] as string
   }
+  const file = () => {
+    const f = app.vault.getAbstractFileByPath(normalizePath(arg('pfad')))
+    if (!(f instanceof TFile)) throw new Error('Diese Datei gibt es nicht.')
+    return f
+  }
   switch (name) {
     case 'notizen_suchen': {
-      const hits = (await search(app, arg('suche'), pdf)).slice(0, 15)
-      return hits.map((h) => `${h.file.path}: ${h.snippet}`).join('\n') || 'Nichts gefunden.'
+      const words = arg('suche').toLowerCase().split(/\s+/)
+      const hits = await search(app, arg('suche'), pdf, (nr, of) => live.onStep?.(`liest deine PDFs zum ersten Mal (${nr} von ${of})`), live.signal)
+      const out = hits.slice(0, 15).map((h) => `${h.file.path}: ${h.snippet}`)
+      if (!out.length) out.push('Nichts gefunden.')
+      // Say what the search could not see, best guesses first, so that nobody takes "not found" for "not there".
+      const fit = (p: string) => words.filter((w) => p.toLowerCase().includes(w)).length
+      const scans = pdf.scans().sort((a, b) => fit(b.file.path) - fit(a.file.path) || b.file.stat.mtime - a.file.stat.mtime)
+      if (scans.length)
+        out.push(`\nHandschrift oder Scans, hier zählt bei der Suche nur der Name. Hineinschauen geht mit pdf_ansehen:`,
+          ...scans.slice(0, 40).map((s) => `${s.file.path}${s.pages ? ` (${s.pages} Seiten)` : ''}`), ...(scans.length > 40 ? [`und ${scans.length - 40} weitere`] : []))
+      return out.join('\n')
+    }
+    case 'pdf_ansehen': {
+      const f = file()
+      if (f.extension !== 'pdf') throw new Error('Das ist keine PDF.')
+      const doc = await openPdf(app, f)
+      try {
+        const from = Math.max(1, Math.trunc(Number(input.ab_seite)) || 1)
+        const to = Math.min(doc.numPages, from + LOOK - 1, from + LOOK_MAX - job.looked - 1)
+        if (from > doc.numPages) throw new Error(`Diese PDF hat nur ${doc.numPages} Seiten.`)
+        if (to < from) throw new Error(`Für diese Frage hast du schon ${LOOK_MAX} Seiten angesehen. Antworte mit dem, was du hast, und biete an weiterzuschauen.`)
+        job.looked += to - from + 1
+        const out: Exclude<Result, string | undefined> = [{ type: 'text', text: `${f.path}, Seite ${from} bis ${to} von ${doc.numPages}` }]
+        for (let n = from; n <= to; n++) {
+          live.signal?.throwIfAborted()
+          const c = await pdfPage(doc, n, 1560, 1560)
+          out.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] } })
+          c.width = c.height = 0
+        }
+        return out
+      } finally {
+        await doc.destroy()
+      }
     }
     case 'notiz_lesen': {
-      const f = app.vault.getAbstractFileByPath(normalizePath(arg('pfad')))
-      if (!(f instanceof TFile)) throw new Error('Diese Datei gibt es nicht.')
+      const f = file()
       const t = await textOf(app, f, pdf)
+      if (f.extension === 'pdf') {
+        const e = await pdf.get(f)
+        if (!e || isScan(e)) return `${t.trim()}\n[In dieser PDF steht kaum Text. Handschrift und Scans siehst du mit pdf_ansehen.]`.trim()
+      }
       if (!t) return 'Kein lesbarer Text. Bei Mitschriften muss zuerst "In Text umwandeln" benutzt werden.'
       return t.length > 60_000 ? `${t.slice(0, 60_000)}\n[Gekürzt: die Datei hat ${t.length} Zeichen.]` : t
     }
@@ -223,6 +272,7 @@ Lernkarten schreibst du als eigene Zeilen in der Form: Frage :: Antwort. Text au
   const messages: Param[] = history.slice(-30).map((m) => ({ role: m.role, content: m.text }))
   while (messages.length && messages[0].role !== 'user') messages.shift()
   const done: string[] = []
+  const job: Job = { plugin, live, done, looked: 0 }
   let soFar = ''
   const watch: Live = { ...live, onText: (t) => live.onText?.((soFar = t)) }
   try {
@@ -243,7 +293,7 @@ Lernkarten schreibst du als eigene Zeilen in der Form: Frage :: Antwort. Text au
           continue
         }
         try {
-          results.push({ type: 'tool_result', tool_use_id: b.id, content: await runTool(app, plugin.pdf, b.name, (b.input ?? {}) as Record<string, unknown>, done) })
+          results.push({ type: 'tool_result', tool_use_id: b.id, content: await runTool(job, b.name, (b.input ?? {}) as Record<string, unknown>) })
         } catch (e) {
           fail(e instanceof Error ? e.message : String(e))
         }

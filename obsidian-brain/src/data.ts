@@ -15,7 +15,8 @@ export const daysUntil = (s: string) => Math.round((parseIso(s).getTime() - pars
 export const relDays = (n: number) =>
   n === 0 ? 'heute' : n === 1 ? 'morgen' : n === -1 ? 'gestern' : n > 0 ? `in ${n} Tagen` : `vor ${-n} Tagen`
 
-export const isNote = (f: TFile) => f.extension === 'md' || f.extension === INK_EXT
+/** PDFs count as well: notebooks from other handwriting apps arrive as PDF. */
+export const isNote = (f: TFile) => ['md', INK_EXT, 'pdf'].includes(f.extension)
 export const notesOf = (app: App) => app.vault.getFiles().filter(isNote)
 export const topFolder = (f: TFile) => (f.path.includes('/') ? f.path.split('/')[0] : 'Lose Notizen')
 

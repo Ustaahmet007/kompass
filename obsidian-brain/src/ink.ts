@@ -1,6 +1,7 @@
-import { FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, loadPdfJs, setIcon } from 'obsidian'
+import { FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, setIcon } from 'obsidian'
 import { INK_EXT, freePath, hash, noSwipe } from './data'
 import { ClaudeError, transcribe } from './claude'
+import { openPdf, pdfPage } from './pdf'
 import { Doc, Page, Paper, Stroke, read, write } from './strokes'
 import type BrainPlugin from './main'
 
@@ -323,7 +324,7 @@ export class InkView extends TextFileView {
       p = (async () => {
         const f = this.app.vault.getAbstractFileByPath(path)
         if (!(f instanceof TFile)) throw new Error('fehlt')
-        return (await loadPdfJs()).getDocument({ data: new Uint8Array(await this.app.vault.readBinary(f)) }).promise
+        return openPdf(this.app, f)
       })()
       this.pdfs.set(path, p)
     }
@@ -334,15 +335,7 @@ export class InkView extends TextFileView {
       const key = `${bg.file}#${bg.page}@${width}`
       let img = this.images.get(key)
       if (!img) {
-        img = (async () => {
-          const page = await (await this.pdf(bg.file)).getPage(bg.page)
-          const vp = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width })
-          const c = document.createElement('canvas')
-          c.width = Math.round(vp.width)
-          c.height = Math.round(vp.height)
-          await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise
-          return c
-        })()
+        img = this.pdf(bg.file).then((doc) => pdfPage(doc, bg.page!, width))
         this.images.set(key, img)
         // A few rendered pages are enough; older ones are drawn again when needed.
         if (this.images.size > 3) this.images.delete(this.images.keys().next().value!)
