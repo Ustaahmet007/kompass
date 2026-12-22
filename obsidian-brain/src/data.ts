@@ -87,8 +87,10 @@ export async function ensureFolder(app: App, path: string) {
     if (!app.vault.getAbstractFileByPath(cur)) await app.vault.createFolder(cur)
   }
 }
+/** Without the signs that file names or links can't have, and never hidden. */
+export const cleanName = (s: string) => s.trim().replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/^\.+/, '').trim()
 export function freePath(app: App, folder: string, name: string, ext: string) {
-  const clean = name.replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/^\.+/, '').trim() || 'Ohne Titel'
+  const clean = cleanName(name) || 'Ohne Titel'
   const base = folder ? `${folder}/${clean}` : clean
   let p = `${base}.${ext}`
   for (let i = 2; app.vault.getAbstractFileByPath(p); i++) p = `${base} ${i}.${ext}`

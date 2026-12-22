@@ -26,6 +26,8 @@ So kommen zum Beispiel alle Hefte aus Goodnotes in den Vault, egal wie viele MB 
 2. In der App „Dateien" auf die ZIP tippen. Daneben entsteht ein Ordner.
 3. Diesen Ordner öffnen, die Fächer darin auswählen und in den Vault bewegen: iCloud Drive oder „Auf meinem iPad" → Obsidian → Name des Vaults. Gibt es ein Fach dort schon, nur die PDFs hineinbewegen, damit nichts ersetzt wird.
 
+**Hefte durcheinander?** Claude sortiert sie in der Claude-App, ohne API-Schlüssel und ohne Extrakosten. Dafür den ganzen Ordner in den Vault bewegen, dann im Menü links **Hefte sortieren** → **Kopieren**, die Liste in der Claude-App einfügen und die Antwort zurück ins Brain kopieren. Vor dem Verschieben siehst du, was wohin kommt. Es wird nie eine Datei ersetzt, und das letzte Sortieren lässt sich rückgängig machen. Übrig gebliebene leere Ordner kannst du löschen.
+
 Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, bekommt seine eigene Farbe. Zum Weiterschreiben eine neue Mitschrift anlegen und das Heft über das Blatt mit dem Plus einfügen.
 
 Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Deine Handschrift findet sie mit, ganz ohne Claude: Goodnotes legt den erkannten Text unsichtbar in die PDF. Auch falsch erkannte Buchstaben stören meistens nicht, und die Treffer öffnen gleich die richtige Seite. Skizzen und Formeln findet die Suche kaum, und PDFs ohne erkannten Text nur über den Namen. Claude kann sich alle Seiten ansehen.

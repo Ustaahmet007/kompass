@@ -1,4 +1,4 @@
-// Tests the built plugin inside the real Obsidian. The four parts run side by side, each in its own copy.
+// Tests the built plugin inside the real Obsidian. The parts run side by side, each in its own copy.
 const assert = require('assert')
 const { download, start, fill, iso, notebook, put } = require('./app.cjs')
 const { server } = require('./claude-server.cjs')
@@ -133,6 +133,73 @@ const parts = {
       assert(await pg.evaluate(() => { const e = document.querySelector('.workspace-leaf.mod-active .brain-page'); return e.scrollWidth <= e.clientWidth }), n)
     }
     ok('Hochformat und geteilter Bildschirm passen')
+  },
+
+  async sortieren({ pg, ok, shot, cmd, pause }) {
+    await fill(pg)
+    const paths = () => pg.evaluate(() => app.vault.getFiles().filter((f) => f.extension === 'pdf').map((f) => f.path).sort())
+    const form = 'Name Klasse Datum Unterschrift '
+    await put(pg, 'Export/Notizbuch 1.pdf', notebook(`${form}Linsen und Spiegel`, `${form}Brechung am Prisma`))
+    await put(pg, 'Export/Notizbuch 2.pdf', notebook('Parabeln und Nullstellen'))
+    await put(pg, 'Export/Notizbuch 3.pdf', notebook('Nochmal Linsen'))
+    // Two pages written on the first notebook: one is open, one isn't.
+    await pg.evaluate(async () => {
+      const page = JSON.stringify({ v: 1, paper: 'leer', dark: false, pages: [{ h: 1414, bg: { file: 'Export/Notizbuch 1.pdf', page: 1 }, s: [] }] })
+      for (const n of ['offen', 'zu']) await app.vault.create(`Export/${n}.mitschrift`, page)
+      for (const f of ['Physik', 'Mathe']) await app.vault.create(`${f}/${f}.md`, `# ${f}`)
+      await brain.openFile(app.vault.getAbstractFileByPath('Export/offen.mitschrift'))
+      window.copied = ''
+      navigator.clipboard.writeText = async (t) => { window.copied = t }
+    })
+    const before = await paths()
+    const copyButton = '.modal button:has-text("Kopieren"):not([disabled])'
+    await cmd('sortieren')
+    await pg.click(copyButton)
+    await pause(200)
+    const list = await pg.evaluate(() => window.copied)
+    for (const x of ['Meine Fächer sind diese Ordner: Mathe, Physik.', `[1] Export/Notizbuch 1 (2 Seiten)\n${form}Linsen und Spiegel … Brechung am Prisma\n`, '[4] Physik/Heft (8 Seiten)\n(kein lesbarer Text)', 'Resonanzkatastrophe'])
+      assert(list.includes(x), `${x}\n---\n${list}`)
+    ok('Liste für Claude enthält Fächer, Namen und Textproben')
+
+    // iPadOS may end the app while Claude answers. The numbers still have to fit then.
+    await pg.keyboard.press('Escape')
+    await pg.evaluate(async () => { await app.plugins.disablePlugin('brain-zentrale'); await app.plugins.enablePlugin('brain-zentrale'); window.brain = app.plugins.plugins['brain-zentrale'] })
+    await pause(1200)
+    await pg.evaluate(() => brain.openFile(app.vault.getAbstractFileByPath('Export/offen.mitschrift')))
+    await cmd('sortieren')
+    const answer = 'Gerne!\n\n```\n1 → Physik/Optik Heft\n[2] -> mathe/Parabeln.pdf\n3. → `Physik/Optik Heft`\n4 → ?\n5 → ../.obsidian/Skript\n77 → Physik/Fehlt\n```\nUnsicher bin ich bei 4.'
+    await pg.fill('.modal textarea', answer)
+    const rows = () => pg.evaluate(() => [...document.querySelectorAll('.modal .brain-sort > div:not(.setting-item)')].map((r) => r.textContent))
+    assert.deepEqual(await rows(), ['Export/Notizbuch 1 → Physik/Optik Heft', 'Export/Notizbuch 2 → Mathe/Parabeln', 'Export/Notizbuch 3 → Physik/Optik Heft', 'Physik/Skript → obsidian/Skript'])
+    assert((await pg.textContent('.modal .brain-sort')).includes('Eine Zeile passt zu keiner PDF.'))
+    await shot('sortieren')
+    await pg.fill('.modal textarea', 'Physik/Optik wäre gut')
+    assert.deepEqual([await rows(), await pg.locator('.modal button:has-text("verschieben")').count()], [[], 0])
+    await pg.fill('.modal textarea', answer)
+    // The index knows the text by path. If it was read again, the marker would be gone.
+    await pg.evaluate(async () => { (await brain.pdf.get(app.vault.getAbstractFileByPath('Export/Notizbuch 1.pdf'))).text += 'Merkzeichen' })
+    await pg.click('.modal button:has-text("4 PDFs verschieben")')
+    await pg.waitForFunction(() => !document.querySelector('.modal'))
+    assert.deepEqual(await paths(), ['Mathe/Parabeln.pdf', 'Physik/Heft.pdf', 'Physik/Optik Heft 2.pdf', 'Physik/Optik Heft.pdf', 'obsidian/Skript.pdf'])
+    assert((await pg.evaluate(async () => (await brain.pdf.get(app.vault.getAbstractFileByPath('Physik/Optik Heft.pdf'))).text)).endsWith('Merkzeichen'))
+    ok('Antwort sortiert die Hefte, nichts wird ersetzt oder neu gelesen')
+
+    const behind = (n) => pg.evaluate(async (n) => JSON.parse(await app.vault.adapter.read(`Export/${n}.mitschrift`)).pages[0].bg.file, n)
+    await pause(2800) // an open page saves two seconds after a change
+    assert.deepEqual([await behind('offen'), await behind('zu')], ['Physik/Optik Heft.pdf', 'Physik/Optik Heft.pdf'])
+    await cmd('sortieren')
+    await pg.click('.modal button:has-text("Rückgängig machen")')
+    await pg.waitForFunction(() => !document.querySelector('.modal'))
+    assert.deepEqual(await paths(), before)
+    await pause(2800)
+    assert.deepEqual([await behind('offen'), await behind('zu')], ['Export/Notizbuch 1.pdf', 'Export/Notizbuch 1.pdf'])
+    ok('Rückgängig bringt alles zurück, beschriebene Seiten finden ihre PDF immer')
+
+    // Moved in the Files app, Obsidian only sees one file go and another one come.
+    await pg.evaluate(async () => { const a = app.vault.adapter; await a.mkdir('Neu'); a.fs.renameSync(a.getFullPath('Export/Notizbuch 1.pdf'), a.getFullPath('Neu/Notizbuch 1.pdf')) })
+    await pg.waitForFunction(() => app.vault.getAbstractFileByPath('Neu/Notizbuch 1.pdf') && !app.vault.getAbstractFileByPath('Export/Notizbuch 1.pdf'))
+    assert.equal(await pg.evaluate(async () => { const v = app.workspace.getLeavesOfType('brain-ink')[0].view; v.clear(); v.setViewData(await app.vault.adapter.read('Export/offen.mitschrift'), true); return (await v.background({ file: 'Export/Notizbuch 1.pdf', page: 1 }, 300)).width }), 300)
+    ok('auch in der Dateien-App verschobene PDFs werden wiedergefunden')
   },
 
   async universum({ pg, ok, shot, cmd, pause, touch }) {

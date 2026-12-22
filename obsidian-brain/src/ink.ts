@@ -318,13 +318,25 @@ export class InkView extends TextFileView {
     for (const s of page.s) drawStroke(g, s, dark)
   }
 
+  /** Files behind some of the pages have a new path. */
+  moved(list: [string, string][]) {
+    let hit = false
+    for (const [from, to] of list) for (const p of this.doc?.pages ?? []) if (p.bg?.file === from) { p.bg.file = to; hit = true }
+    if (hit) this.requestSave()
+  }
+  /** If the file is gone, it was probably moved in the Files app. Then the only one with the same name is the right one. */
+  private source(path: string) {
+    const f = this.app.vault.getAbstractFileByPath(path)
+    if (f instanceof TFile) return f
+    const same = this.app.vault.getFiles().filter((x) => x.name === path.split('/').pop())
+    if (same.length !== 1) throw new Error('fehlt')
+    return same[0]
+  }
   private pdf(path: string) {
     let p = this.pdfs.get(path)
     if (!p) {
       p = (async () => {
-        const f = this.app.vault.getAbstractFileByPath(path)
-        if (!(f instanceof TFile)) throw new Error('fehlt')
-        return openPdf(this.app, f)
+        return openPdf(this.app, this.source(path))
       })()
       this.pdfs.set(path, p)
     }
@@ -344,10 +356,8 @@ export class InkView extends TextFileView {
     }
     let img = this.images.get(bg.file)
     if (!img) {
-      const f = this.app.vault.getAbstractFileByPath(bg.file)
-      if (!(f instanceof TFile)) throw new Error('fehlt')
       const el = new Image()
-      el.src = this.app.vault.getResourcePath(f)
+      el.src = this.app.vault.getResourcePath(this.source(bg.file))
       img = el.decode().then(() => el)
       this.images.set(bg.file, img)
     }

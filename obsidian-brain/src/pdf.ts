@@ -69,6 +69,13 @@ export class PdfIndex {
     if (Date.now() - this.saved > 5000) await this.save()
     return this.map[f.path]
   }
+  /** A PDF that was moved doesn't have to be read again. */
+  moved(from: string, to: string) {
+    if (!this.map[from]) return
+    this.map[to] = this.map[from]
+    delete this.map[from]
+    this.changed = true
+  }
   /** PDFs the last search could only judge by their name: handwriting, scans, and files that can't be read. */
   scans(): { file: TFile; pages?: number }[] {
     return this.app.vault.getFiles().filter((f) => f.extension === 'pdf' && (!this.map[f.path] || isScan(this.map[f.path])))

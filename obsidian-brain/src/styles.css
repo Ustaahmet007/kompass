@@ -190,6 +190,9 @@
 }
 
 textarea.brain-setup.brain-setup { width: 100%; height: 260px; font-size: 16px; }
+textarea.brain-setup.small { height: 110px; }
+.brain-sort { margin-top: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.brain-sort .brain-old { color: var(--text-muted); }
 
 /* Optional: the rest of Obsidian in the same colours. Everything there is derived from this palette. */
 body.brain-look.theme-dark {

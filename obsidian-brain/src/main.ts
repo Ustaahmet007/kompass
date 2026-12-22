@@ -1,9 +1,10 @@
-import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, setIcon } from 'obsidian'
-import { INK_EXT, diaryPath, ensureFolder, iso } from './data'
+import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
+import { INK_EXT, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { InkView, VIEW_INK, newInk } from './ink'
 import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
+import { SortModal } from './sort'
 import { SHAPES, UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
 
 const VIEW_SIDE = 'brain-side'
@@ -19,17 +20,20 @@ interface Settings {
   recent: string[]
   cards: Record<string, { box: number; due: string }>
   focus: { end: number; min: number; log: Record<string, number> }
+  /** The PDFs in the order of the last copied list, and the last moves as new and old path. */
+  sort: { list: string[]; undo: [string, string][] }
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} },
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] },
 })
 
 export default class BrainPlugin extends Plugin {
   settings!: Settings
   pdf!: PdfIndex
   talk = new Talk(this)
+  private moves: [string, string][] = []
 
   async onload() {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
@@ -54,9 +58,16 @@ export default class BrainPlugin extends Plugin {
     this.addCommand({ id: 'mitschreiben', name: 'Neue Mitschrift', icon: 'pencil', callback: () => this.ink() })
     this.addCommand({ id: 'tagebuch', name: 'Tagebuch von heute', icon: 'notebook-pen', callback: () => this.diary() })
     this.addCommand({ id: 'faecher', name: 'Fächer anlegen', icon: 'folder-plus', callback: () => this.setup() })
+    this.addCommand({ id: 'sortieren', name: 'Hefte sortieren', icon: 'folder-input', callback: () => this.sort() })
     this.addSettingTab(new BrainSettings(this))
     this.registerEvent(this.app.workspace.on('file-menu', (m, f) => {
       if (!(f instanceof TFile)) m.addItem((i) => i.setTitle('Neue Mitschrift').setIcon('pencil').onClick(() => newInk(this, f.path)))
+    }))
+    this.registerEvent(this.app.vault.on('rename', (f, old) => {
+      if (!(f instanceof TFile) || f.extension === 'md' || f.extension === INK_EXT) return
+      this.pdf.moved(old, f.path)
+      this.moves.push([old, f.path])
+      this.passOn()
     }))
     this.registerInterval(window.setInterval(() => this.checkFocus(), 1000))
     // When the plugin is switched on or updated while Obsidian runs, its old tabs need a moment to come back.
@@ -97,6 +108,19 @@ export default class BrainPlugin extends Plugin {
     // Not in the public types, but it is what the switch under Settings, Appearance calls.
     if (dark && this.settings.look) (this.app as { changeTheme?(t: 'obsidian'): void }).changeTheme?.('obsidian')
   }
+
+  /** Handwritten pages know the PDF or picture behind them by its path, so they have to hear of a move. */
+  private passOn = debounce(async () => {
+    const { vault, workspace } = this.app, moves = this.moves.splice(0), open = new Set<string>()
+    // Open pages may hold strokes that aren't saved yet. They change it themselves.
+    for (const { view } of workspace.getLeavesOfType(VIEW_INK)) if (view instanceof InkView && view.file) { open.add(view.file.path); view.moved(moves) }
+    const key = (path: string) => `"file":${JSON.stringify(path)}`
+    for (const f of vault.getFiles()) {
+      if (f.extension !== INK_EXT || open.has(f.path)) continue
+      const data = await vault.cachedRead(f)
+      if (moves.some(([from]) => data.includes(key(from)))) await vault.process(f, (d) => moves.reduce((s, [from, to]) => s.split(key(from)).join(key(to)), d))
+    }
+  }, 300, true)
 
   private checkFocus() {
     const f = this.settings.focus
@@ -141,6 +165,7 @@ export default class BrainPlugin extends Plugin {
     if (f instanceof TFile) await this.openFile(f)
   }
   setup() { new SetupModal(this).open() }
+  sort() { new SortModal(this).open() }
 }
 
 class SideView extends ItemView {
@@ -168,6 +193,7 @@ class SideView extends ItemView {
     item('orbit', 'Universum 3D', () => p.universe())
     item('notebook-pen', 'Tagebuch', () => p.diary())
     item('folder-plus', 'Fächer anlegen', () => p.setup())
+    item('folder-input', 'Hefte sortieren', () => p.sort())
   }
 }
 
@@ -188,7 +214,7 @@ class SetupModal extends Modal {
       const { vault } = p.app
       let n = 0
       for (const raw of t.value.split('\n')) {
-        const name = raw.trim().replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/^\.+/, '')
+        const name = cleanName(raw)
         if (!name) continue
         await ensureFolder(p.app, name)
         const path = `${name}/${name}.md`
