@@ -1,0 +1,693 @@
+import { FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, loadPdfJs, setIcon } from 'obsidian'
+import { INK_EXT, freePath, hash, noSwipe } from './data'
+import { ClaudeError, transcribe } from './claude'
+import { Doc, Page, Paper, Stroke, read, write } from './strokes'
+import type BrainPlugin from './main'
+
+export const VIEW_INK = 'brain-ink'
+
+/** Pages are 1000 units wide; an A4 page is 1414 high. */
+const W = 1000
+const A4 = 1414
+const COLORS = ['#1b2430', '#1f6feb', '#d92d20', '#12925a', '#b4540a', '#8b3fd9']
+const MARKERS = ['#ffd60a', '#5df2a0', '#ff8fc7', '#6fd3ff']
+const newPage = (): Page => ({ h: A4, s: [] })
+const emptyDoc = (): Doc => ({ v: 1, paper: 'liniert', dark: false, pages: [newPage()] })
+
+/** iPads run out of canvas memory with anything much larger. */
+const MAX_PIXELS = 11e6
+
+const stylusIn = (list: TouchList) => Array.from(list).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')
+
+/** Dark ink would vanish on dark paper, so black is shown as white there. */
+const inkColor = (c: string, dark: boolean) => (dark && c === COLORS[0] ? '#f1f5f9' : c)
+
+function drawStroke(g: CanvasRenderingContext2D, s: Stroke, dark: boolean) {
+  const p = s.p
+  g.strokeStyle = g.fillStyle = inkColor(s.c, dark)
+  g.lineCap = g.lineJoin = 'round'
+  if (s.t === 'marker') {
+    g.save()
+    g.globalAlpha = 0.38
+    g.lineWidth = s.w
+    g.beginPath()
+    g.moveTo(p[0], p[1])
+    for (let i = 3; i < p.length; i += 3) g.lineTo(p[i], p[i + 1])
+    if (p.length === 3) g.lineTo(p[0] + 0.1, p[1])
+    g.stroke()
+    g.restore()
+    return
+  }
+  if (p.length === 3) {
+    g.beginPath()
+    g.arc(p[0], p[1], (s.w * (0.4 + p[2])) / 2, 0, 7)
+    g.fill()
+    return
+  }
+  segments(g, s, 3)
+}
+/**
+ * Draws from point number `from` (an index into p) to the end, as smooth curves through the midpoints.
+ * The width follows the pressure; neighbours of the same width share one path, which keeps full pages fast.
+ */
+function segments(g: CanvasRenderingContext2D, s: Stroke, from: number) {
+  const p = s.p
+  let width = 0
+  for (let i = from; i < p.length; i += 3) {
+    const [x0, y0, x1, y1] = [p[i - 3], p[i - 2], p[i], p[i + 1]]
+    const w = s.t === 'marker' ? s.w : Math.max(0.5, Math.round(s.w * (0.4 + (p[i - 1] + p[i + 2]) / 2) * 4) / 4)
+    if (w !== width) {
+      if (width) g.stroke()
+      g.lineWidth = width = w
+      g.beginPath()
+      g.moveTo(i >= 6 ? (p[i - 6] + x0) / 2 : x0, i >= 6 ? (p[i - 5] + y0) / 2 : y0)
+    }
+    const last = i + 3 >= p.length
+    g.quadraticCurveTo(x0, y0, last ? x1 : (x0 + x1) / 2, last ? y1 : (y0 + y1) / 2)
+  }
+  if (width) g.stroke()
+}
+
+function drawPaper(g: CanvasRenderingContext2D, paper: Paper, h: number, dark: boolean) {
+  g.fillStyle = dark ? '#10151f' : '#fdfdfb'
+  g.fillRect(0, 0, W, h)
+  g.strokeStyle = g.fillStyle = dark ? 'rgba(130,170,220,.2)' : 'rgba(70,110,170,.24)'
+  g.lineWidth = 1
+  const step = paper === 'liniert' ? 40 : 25
+  g.beginPath()
+  if (paper === 'punkte') {
+    for (let y = step; y < h; y += step) for (let x = step; x < W; x += step) g.rect(x - 1, y - 1, 2, 2)
+    g.fill()
+  } else if (paper !== 'leer') {
+    for (let y = paper === 'liniert' ? 120 : step; y < h; y += step) { g.moveTo(0, y); g.lineTo(W, y) }
+    if (paper === 'kariert') for (let x = step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, h) }
+    g.stroke()
+  }
+}
+
+function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay
+  const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy)
+}
+const hits = (s: Stroke, x: number, y: number, r: number) => {
+  const p = s.p
+  if (p.length === 3) return Math.hypot(p[0] - x, p[1] - y) < r + s.w / 2
+  for (let i = 3; i < p.length; i += 3) if (distToSeg(x, y, p[i - 3], p[i - 2], p[i], p[i + 1]) < r + s.w / 2) return true
+  return false
+}
+
+interface Step { undo: () => void; redo: () => void }
+
+export class InkView extends TextFileView {
+  private doc: Doc | null = null
+  private broken = false
+  private tool: 'pen' | 'marker' | 'eraser' = 'pen'
+  private color = COLORS[0]
+  private marker = MARKERS[0]
+  private width = 4
+  private zoom = 1
+  private finger = false
+  private scroller!: HTMLElement
+  private sheet!: HTMLElement
+  private bar!: HTMLElement
+  private els: HTMLElement[] = []
+  private shown = new Set<number>()
+  private io?: IntersectionObserver
+  private undoStack: Step[] = []
+  private redoStack: Step[] = []
+  private pdfs = new Map<string, Promise<any>>()
+  private images = new Map<string, Promise<CanvasImageSource & { width: number; height: number }>>()
+  private lastPen = 0
+  /** One canvas for the stroke being written, moved to whichever page is written on. */
+  private live = document.createElement('canvas')
+  /** Set while a stroke is being written; ends it without keeping it. */
+  private abort: (() => void) | null = null
+  /** Two or more fingers are down: they scroll and zoom, none of them writes. */
+  private multi = false
+  /** Whether it is clear by now that the pencil writes and the finger scrolls. */
+  private hinted = false
+  /** Fingerprints of what this view saved in the last seconds, to recognise its own changes. */
+  private mine = new Map<string, number>()
+
+  /** Read by Obsidian: two versions of this file must never be merged like prose. */
+  isPlaintext = false
+
+  constructor(leaf: WorkspaceLeaf, private plugin: BrainPlugin) { super(leaf) }
+  getViewType() { return VIEW_INK }
+  getIcon() { return 'pencil' }
+  getDisplayText() { return this.file?.basename ?? 'Mitschrift' }
+
+  async onOpen() {
+    this.contentEl.empty()
+    this.contentEl.addClass('brain-app', 'brain-ink')
+    this.bar = noSwipe(this.contentEl.createDiv('brain-ink-bar'))
+    this.scroller = noSwipe(this.contentEl.createDiv('brain-ink-scroll'))
+    this.sheet = this.scroller.createDiv('brain-ink-sheet')
+    this.finger = this.app.loadLocalStorage('brain-finger') === '1'
+    this.hinted = !!this.app.loadLocalStorage('brain-pen')
+    this.gestures()
+    // iPadOS can end the app soon after it goes to the background, so don't wait for the delayed save.
+    this.registerDomEvent(document, 'visibilitychange', () => { if (document.hidden && this.file && this.doc) void this.save() })
+    this.registerDomEvent(document, 'keydown', (e) => {
+      if (this.app.workspace.getActiveViewOfType(InkView) !== this || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
+      e.preventDefault()
+      if (e.shiftKey) this.redo()
+      else this.undo()
+    })
+    this.renderBar()
+  }
+  async onClose() {
+    await super.onClose() // Obsidian saves the file here
+    this.io?.disconnect()
+    this.free(this.sheet)
+    this.dropPdfs()
+  }
+  onResize() { for (const i of this.shown) void this.paint(i) }
+
+  getViewData() {
+    if (!this.doc || this.broken) return this.data
+    const out = write(this.doc)
+    this.mine.set(hash(out), Date.now())
+    return out
+  }
+  setViewData(data: string, clear: boolean) {
+    // Obsidian may report our own save after more has been written. Loading that would lose the newer strokes.
+    for (const [k, at] of this.mine) if (Date.now() - at > 10_000) this.mine.delete(k)
+    if (!clear && this.doc && this.mine.has(hash(data))) return
+    this.clear()
+    this.data = data
+    try {
+      const d = data.trim() ? read(data) : emptyDoc()
+      if (!d.pages.length) d.pages.push(newPage())
+      this.doc = d
+    } catch {
+      // Keep the original text untouched so nothing gets overwritten.
+      this.broken = true
+      this.sheet.createDiv({ cls: 'brain-empty', text: 'Diese Mitschrift lässt sich nicht lesen. Die Datei bleibt unverändert.' })
+      return
+    }
+    this.layout()
+  }
+  clear() {
+    this.doc = null
+    this.broken = false
+    this.undoStack = []
+    this.redoStack = []
+    this.dropPdfs()
+    this.images.clear()
+    this.io?.disconnect()
+    this.shown.clear()
+    this.els = []
+    this.free(this.sheet)
+    this.sheet.empty()
+    this.abort = null
+    this.mine.clear()
+  }
+  /** iPadOS gives canvas memory back late unless the canvas is shrunk first. */
+  private free(root: HTMLElement) {
+    for (const c of Array.from(root.querySelectorAll('canvas'))) { c.width = c.height = 0; c.remove() }
+  }
+  private dropPdfs() {
+    for (const p of this.pdfs.values()) p.then((d) => d.destroy()).catch(() => {})
+    this.pdfs.clear()
+  }
+
+  // ---------- pages ----------
+  private layout() {
+    const doc = this.doc!
+    this.io?.disconnect()
+    this.shown.clear()
+    this.free(this.sheet)
+    this.sheet.empty()
+    this.sheet.style.width = `${this.zoom * 100}%`
+    // Only pages near the screen get a canvas; iPads run out of canvas memory otherwise.
+    this.io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const i = this.els.indexOf(e.target as HTMLElement)
+        if (i < 0) continue
+        if (e.isIntersecting) {
+          this.shown.add(i)
+          void this.paint(i)
+        } else if (this.shown.delete(i)) {
+          this.free(this.els[i])
+        }
+      }
+    }, { root: this.scroller, rootMargin: '400px 0px' })
+    this.els = doc.pages.map((p, i) => {
+      const el = this.sheet.createDiv('brain-ink-page')
+      el.style.aspectRatio = `${W} / ${p.h}`
+      el.createSpan({ cls: 'brain-ink-nr', text: String(i + 1) })
+      this.pen(el, p)
+      return el
+    })
+    this.els.forEach((el) => this.io!.observe(el))
+    const add = this.sheet.createEl('button', { cls: 'brain-btn', text: 'Neue Seite' })
+    add.onclick = () => this.addPages([newPage()])
+  }
+  private addPages(pages: Page[]) {
+    const old = this.doc!.pages
+    // A notebook nothing was written in yet simply starts with the inserted file.
+    const fresh = !!pages[0].bg && old.length === 1 && !old[0].s.length && !old[0].bg
+    this.setPages(fresh ? pages : [...old, ...pages])
+    this.els[fresh ? 0 : old.length]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  /** Undo brings the old pages back, with everything written on them. */
+  private setPages(after: Page[]) {
+    const doc = this.doc!, before = doc.pages
+    const use = (pages: Page[]) => {
+      doc.pages = pages
+      const top = this.scroller.scrollTop
+      this.layout()
+      this.scroller.scrollTop = top
+    }
+    use(after)
+    this.did({ undo: () => use(before), redo: () => use(after) })
+  }
+  /** The page in the middle of the screen. */
+  private current() {
+    const r = this.scroller.getBoundingClientRect(), mid = r.top + r.height / 2
+    let at = 0
+    this.els.forEach((el, i) => { if (el.getBoundingClientRect().top <= mid) at = i })
+    return at
+  }
+  private did(step: Step) {
+    this.undoStack.push(step)
+    if (this.undoStack.length > 200) this.undoStack.shift()
+    this.redoStack = []
+    this.changed()
+  }
+  private changed() {
+    this.requestSave()
+    this.renderBar()
+  }
+
+  private async paint(i: number) {
+    const el = this.els[i]
+    const page = this.doc?.pages[i]
+    if (!el || !page) return
+    const cw = el.clientWidth
+    if (!cw) return
+    let c = el.querySelector<HTMLCanvasElement>('canvas.base')
+    if (!c) {
+      c = document.createElement('canvas')
+      c.className = 'base'
+      el.prepend(c)
+    }
+    const width = Math.round(Math.min(cw * Math.min(devicePixelRatio || 1, 2), Math.sqrt((MAX_PIXELS * W) / page.h)))
+    const bg = page.bg ? await this.background(page.bg, width).catch(() => null) : null
+    if (!c.isConnected) return
+    c.width = width
+    c.height = Math.round((width * page.h) / W)
+    this.drawPage(c, page, bg)
+    if (page.bg && !bg) {
+      const g = c.getContext('2d')!
+      g.fillStyle = '#d92d20'
+      g.font = '26px sans-serif'
+      g.fillText(`Hintergrund fehlt: ${page.bg.file}`, 40, 60)
+    }
+  }
+  private drawPage(c: HTMLCanvasElement, page: Page, bg: CanvasImageSource | null) {
+    const g = c.getContext('2d')!
+    const k = c.width / W
+    const dark = this.doc!.dark && !page.bg
+    g.setTransform(k, 0, 0, k, 0, 0)
+    drawPaper(g, page.bg ? 'leer' : this.doc!.paper, page.h, dark)
+    if (bg) g.drawImage(bg, 0, 0, W, page.h)
+    for (const s of page.s) drawStroke(g, s, dark)
+  }
+
+  private pdf(path: string) {
+    let p = this.pdfs.get(path)
+    if (!p) {
+      p = (async () => {
+        const f = this.app.vault.getAbstractFileByPath(path)
+        if (!(f instanceof TFile)) throw new Error('fehlt')
+        return (await loadPdfJs()).getDocument({ data: new Uint8Array(await this.app.vault.readBinary(f)) }).promise
+      })()
+      this.pdfs.set(path, p)
+    }
+    return p
+  }
+  private async background(bg: NonNullable<Page['bg']>, width: number) {
+    if (bg.page) {
+      const key = `${bg.file}#${bg.page}@${width}`
+      let img = this.images.get(key)
+      if (!img) {
+        img = (async () => {
+          const page = await (await this.pdf(bg.file)).getPage(bg.page)
+          const vp = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width })
+          const c = document.createElement('canvas')
+          c.width = Math.round(vp.width)
+          c.height = Math.round(vp.height)
+          await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise
+          return c
+        })()
+        this.images.set(key, img)
+        // A few rendered pages are enough; older ones are drawn again when needed.
+        if (this.images.size > 3) this.images.delete(this.images.keys().next().value!)
+      }
+      return img
+    }
+    let img = this.images.get(bg.file)
+    if (!img) {
+      const f = this.app.vault.getAbstractFileByPath(bg.file)
+      if (!(f instanceof TFile)) throw new Error('fehlt')
+      const el = new Image()
+      el.src = this.app.vault.getResourcePath(f)
+      img = el.decode().then(() => el)
+      this.images.set(bg.file, img)
+    }
+    return img
+  }
+
+  // ---------- pencil ----------
+  private pen(el: HTMLElement, page: Page) {
+    const live = this.live
+    let id = -1
+    let stroke: Stroke | null = null
+    let before: Stroke[] = []
+    let erased = false
+    let frame = 0
+    let rect: DOMRect
+    const g = live.getContext('2d')!
+
+    const dark = () => this.doc!.dark && !page.bg
+    const pos = (e: PointerEvent) => [((e.clientX - rect.left) / rect.width) * W, ((e.clientY - rect.top) / rect.height) * page.h]
+    const erase = (e: PointerEvent) => {
+      const [x, y] = pos(e)
+      const next = page.s.filter((s) => !hits(s, x, y, 9))
+      if (next.length === page.s.length) return
+      page.s = next
+      erased = true
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        void this.paint(this.els.indexOf(el))
+      })
+    }
+    const add = (e: PointerEvent) => {
+      const s = stroke!
+      const [x, y] = pos(e)
+      const n = s.p.length
+      if (n && Math.hypot(x - s.p[n - 3], y - s.p[n - 2]) < 1) return
+      const pr = e.pointerType === 'pen' && e.pressure ? e.pressure : 0.5
+      s.p.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100)
+      if (n) segments(g, s, n)
+    }
+    const end = (keep: boolean) => {
+      if (id < 0) return
+      id = -1
+      this.abort = null
+      if (stroke && keep && stroke.p.length) {
+        page.s = [...before, stroke]
+        const c = el.querySelector<HTMLCanvasElement>('canvas.base')
+        if (c?.width) {
+          const b = c.getContext('2d')!
+          b.setTransform(c.width / W, 0, 0, c.width / W, 0, 0)
+          drawStroke(b, stroke, dark())
+        }
+      }
+      if (page.s !== before) {
+        const [old, now] = [before, page.s]
+        const use = (list: Stroke[]) => { page.s = list; void this.paint(this.doc!.pages.indexOf(page)) }
+        this.did({ undo: () => use(old), redo: () => use(now) })
+      }
+      stroke = null
+      erased = false
+      g.clearRect(0, 0, W, page.h)
+    }
+
+    el.addEventListener('pointerdown', (e) => {
+      if (this.abort) {
+        // A finger was writing. A second one means scrolling or zooming, and the pencil always wins over the hand.
+        this.multi = e.pointerType === 'touch'
+        this.abort()
+      }
+      if (id >= 0 || e.button > 0) return
+      if (e.pointerType === 'touch' && (this.multi || !this.finger || performance.now() - this.lastPen < 1000)) return
+      if (e.pointerType === 'pen') {
+        this.lastPen = performance.now()
+        if (!this.hinted) this.app.saveLocalStorage('brain-pen', '1')
+        this.hinted = true
+      }
+      e.preventDefault()
+      id = e.pointerId
+      if (e.pointerType === 'touch') this.abort = () => end(erased)
+      try { el.setPointerCapture(id) } catch { /* pointer already gone */ }
+      rect = el.getBoundingClientRect()
+      before = page.s
+      if (this.tool === 'eraser' || e.buttons & 32) return erase(e)
+      const marker = this.tool === 'marker'
+      stroke = { t: marker ? 'marker' : 'pen', c: marker ? this.marker : this.color, w: marker ? 26 : this.width, p: [] }
+      const base = el.querySelector<HTMLCanvasElement>('canvas.base')
+      const [w, h] = [base?.width || Math.round(rect.width), base?.height || Math.round(rect.height)]
+      if (live.width !== w || live.height !== h) {
+        live.width = w
+        live.height = h
+      }
+      live.className = marker ? 'live marker' : 'live'
+      if (live.parentElement !== el) el.append(live)
+      g.setTransform(w / W, 0, 0, w / W, 0, 0)
+      g.clearRect(0, 0, W, page.h)
+      g.lineCap = g.lineJoin = 'round'
+      g.strokeStyle = inkColor(stroke.c, dark())
+      add(e)
+    })
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return
+      if (e.pointerType === 'pen') this.lastPen = performance.now()
+      rect = el.getBoundingClientRect() // the page may have scrolled under the pencil
+      const list = e.getCoalescedEvents?.() ?? []
+      for (const x of list.length ? list : [e]) if (stroke) add(x); else erase(x)
+    })
+    el.addEventListener('pointerup', (e) => { if (e.pointerId === id) end(true) })
+    // The system took over, for example with a gesture: keep what the pencil wrote, drop finger dabs.
+    el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) end(erased || e.pointerType === 'pen') })
+  }
+
+  /** The pencil writes, one finger scrolls, two fingers scroll and zoom. */
+  private gestures() {
+    const el = this.scroller
+    let last: { d: number; x: number; y: number } | null = null
+    const measure = ({ touches: [a, b] }: TouchEvent) => ({
+      d: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+      x: (a.clientX + b.clientX) / 2,
+      y: (a.clientY + b.clientY) / 2,
+    })
+    /** Fingers that arrive while someone writes are the hand resting on the screen. */
+    const resting = () => performance.now() - this.lastPen < 400
+    el.addEventListener('touchstart', (e) => {
+      const onPage = (e.target as HTMLElement).closest('.brain-ink-page')
+      if (stylusIn(e.touches) || resting()) {
+        last = null
+        if (onPage && e.cancelable) e.preventDefault()
+      } else if (e.touches.length === 2 && e.cancelable) {
+        e.preventDefault()
+        last = measure(e)
+      } else if (onPage && this.finger) e.preventDefault()
+      else if (onPage && !this.hinted) {
+        this.hinted = true
+        new Notice('Hier schreibt der Stift, und der Finger scrollt. Kein Stift da? Dann tipp oben auf die Hand.', 8000)
+      }
+    }, { passive: false })
+    el.addEventListener('touchmove', (e) => {
+      if (stylusIn(e.touches) || resting()) {
+        if (e.cancelable) e.preventDefault()
+      } else if (last && e.touches.length === 2) {
+        if (e.cancelable) e.preventDefault()
+        const now = measure(e)
+        el.scrollLeft -= now.x - last.x
+        el.scrollTop -= now.y - last.y
+        this.setZoom((this.zoom * now.d) / last.d, now.x, now.y, false)
+        last = now
+      }
+    }, { passive: false })
+    const stop = (e: TouchEvent) => {
+      if (!e.touches.length) this.multi = false
+      if (last && e.touches.length < 2) {
+        last = null
+        this.onResize() // sharp again at the new size
+      }
+    }
+    el.addEventListener('touchend', stop)
+    el.addEventListener('touchcancel', stop)
+  }
+  private setZoom(z: number, cx: number, cy: number, repaint = true) {
+    z = Math.max(0.5, Math.min(4, z))
+    const r = this.scroller.getBoundingClientRect()
+    const x = cx - r.left, y = cy - r.top
+    const k = z / this.zoom
+    const [l, t] = [this.scroller.scrollLeft, this.scroller.scrollTop]
+    this.zoom = z
+    this.sheet.style.width = `${z * 100}%`
+    this.scroller.scrollLeft = (l + x) * k - x
+    this.scroller.scrollTop = (t + y) * k - y
+    if (repaint) this.onResize()
+  }
+
+  // ---------- toolbar ----------
+  private step(from: 'undoStack' | 'redoStack', to: 'undoStack' | 'redoStack', way: keyof Step) {
+    const s = this[from].pop()
+    if (!s) return
+    s[way]()
+    this[to].push(s)
+    this.changed()
+  }
+  private undo() { this.step('undoStack', 'redoStack', 'undo') }
+  private redo() { this.step('redoStack', 'undoStack', 'redo') }
+
+  private renderBar() {
+    const b = this.bar
+    b.empty()
+    const btn = (icon: string, label: string, on: boolean, fn: (e: MouseEvent) => void, off = false) => {
+      const el = b.createEl('button', { cls: `brain-tool${on ? ' on' : ''}`, attr: { 'aria-label': label } })
+      setIcon(el, icon)
+      el.disabled = off
+      el.onclick = fn
+    }
+    const pick = (t: typeof this.tool) => () => { this.tool = t; this.renderBar() }
+    btn('pencil', 'Stift', this.tool === 'pen', pick('pen'))
+    btn('highlighter', 'Textmarker', this.tool === 'marker', pick('marker'))
+    btn('eraser', 'Radierer', this.tool === 'eraser', pick('eraser'))
+    b.createDiv('brain-sep')
+    if (this.tool !== 'eraser') {
+      const marker = this.tool === 'marker'
+      for (const c of marker ? MARKERS : COLORS) {
+        const s = b.createEl('button', { cls: `brain-swatch${c === (marker ? this.marker : this.color) ? ' on' : ''}`, attr: { 'aria-label': 'Farbe' } })
+        s.style.setProperty('--c', inkColor(c, !!this.doc?.dark))
+        s.onclick = () => { if (marker) this.marker = c; else this.color = c; this.renderBar() }
+      }
+      if (!marker) for (const w of [2.5, 4, 7]) {
+        const s = b.createEl('button', { cls: `brain-width${w === this.width ? ' on' : ''}`, attr: { 'aria-label': 'Strichstärke' } })
+        s.createDiv().style.height = `${w}px`
+        s.onclick = () => { this.width = w; this.renderBar() }
+      }
+      b.createDiv('brain-sep')
+    }
+    btn('undo-2', 'Rückgängig', false, () => this.undo(), !this.undoStack.length)
+    btn('redo-2', 'Wiederholen', false, () => this.redo(), !this.redoStack.length)
+    b.createDiv('brain-grow')
+    btn('hand', 'Mit dem Finger schreiben', this.finger, () => {
+      this.finger = !this.finger
+      this.app.saveLocalStorage('brain-finger', this.finger ? '1' : null)
+      new Notice(this.finger ? 'Der Finger schreibt. Mit zwei Fingern scrollst und zoomst du.' : 'Nur der Stift schreibt. Der Finger scrollt.')
+      this.renderBar()
+    })
+    btn('file-plus', 'PDF oder Bild einfügen', false, (e) => {
+      const m = new Menu()
+      m.addItem((i) => i.setTitle('Foto, Kamera oder Dateien').setIcon('image-plus').onClick(() => this.importFile()))
+      m.addItem((i) => i.setTitle('Aus dem Vault').setIcon('vault').onClick(() => this.pickFile()))
+      m.showAtMouseEvent(e)
+    })
+    btn('more-vertical', 'Mehr', false, (e) => this.menu(e))
+  }
+  private menu(e: MouseEvent) {
+    const doc = this.doc
+    if (!doc) return
+    const m = new Menu()
+    for (const p of ['liniert', 'kariert', 'punkte', 'leer'] as Paper[])
+      m.addItem((i) => i.setTitle(`Papier: ${p}`).setChecked(doc.paper === p).onClick(() => { doc.paper = p; this.changed(); this.onResize() }))
+    m.addItem((i) => i.setTitle('Dunkles Papier').setChecked(doc.dark).onClick(() => { doc.dark = !doc.dark; this.changed(); this.onResize() }))
+    m.addSeparator()
+    m.addItem((i) => i.setTitle('Auf Breite einpassen').setIcon('maximize').onClick(() => { this.setZoom(1, 0, 0) }))
+    m.addItem((i) => i.setTitle('In Text umwandeln (Claude)').setIcon('sparkles').onClick(() => this.toText()))
+    const at = this.current()
+    m.addItem((i) => i.setTitle(`Seite ${at + 1} löschen`).setIcon('trash').onClick(() => {
+      const rest = doc.pages.filter((_, n) => n !== at)
+      this.setPages(rest.length ? rest : [newPage()])
+      new Notice(`Seite ${at + 1} gelöscht. Mit Rückgängig kommt sie wieder.`)
+    }))
+    m.showAtMouseEvent(e)
+  }
+  /** Opens the system's own picker, which on the iPad offers photos, camera and files. */
+  private importFile() {
+    // Has to be part of the page, otherwise iPadOS may forget it before the choice is made.
+    const input = this.contentEl.createEl('input', { type: 'file', cls: 'brain-hidden', attr: { accept: 'application/pdf,image/*' } })
+    input.onchange = async () => {
+      const f = input.files?.[0]
+      input.remove()
+      if (!f || !this.file) return
+      const path = await this.app.fileManager.getAvailablePathForAttachment(f.name, this.file.path)
+      await this.insert(await this.app.vault.createBinary(path, await f.arrayBuffer()))
+    }
+    input.oncancel = () => input.remove()
+    input.click()
+  }
+  private pickFile() {
+    const files = this.app.vault.getFiles().filter((f) => /^(pdf|png|jpe?g|webp|gif|heic|heif)$/i.test(f.extension)).sort((a, b) => b.stat.mtime - a.stat.mtime)
+    if (!files.length) return void new Notice('Im Vault ist noch kein PDF oder Bild.')
+    new FilePicker(this.app, files, (f) => void this.insert(f)).open()
+  }
+  private async insert(f: TFile) {
+    if (!this.doc) return
+    try {
+      if (f.extension.toLowerCase() === 'pdf') {
+        const pdf = await this.pdf(f.path)
+        const pages: Page[] = []
+        for (let n = 1; n <= pdf.numPages; n++) {
+          const v = (await pdf.getPage(n)).getViewport({ scale: 1 })
+          pages.push({ h: Math.round((v.height / v.width) * W), bg: { file: f.path, page: n }, s: [] })
+        }
+        this.addPages(pages)
+      } else {
+        const img = await this.background({ file: f.path }, W)
+        this.addPages([{ h: Math.round((img.height / img.width) * W), bg: { file: f.path }, s: [] }])
+      }
+    } catch {
+      new Notice('Diese Datei konnte nicht geöffnet werden.')
+    }
+  }
+
+  private async toText() {
+    const doc = this.doc!
+    const file = this.file!
+    const pages = doc.pages.map((p, i) => ({ p, i })).filter(({ p }) => p.s.length)
+    if (!pages.length) return void new Notice('Hier steht noch nichts.')
+    const note = new Notice('', 0)
+    const parts: string[] = []
+    try {
+      for (const [n, { p, i }] of pages.entries()) {
+        note.setMessage(`Claude liest Seite ${n + 1} von ${pages.length} …`)
+        const c = document.createElement('canvas')
+        c.width = 1300
+        c.height = Math.round((1300 * p.h) / W)
+        this.drawPage(c, p, p.bg ? await this.background(p.bg, 1300).catch(() => null) : null)
+        parts.push(`## Seite ${i + 1}\n\n${await transcribe(this.plugin, c.toDataURL('image/jpeg', 0.9).split(',')[1])}`)
+        c.width = 0
+      }
+    } catch (e) {
+      new Notice(e instanceof ClaudeError ? e.message : 'Das Umwandeln hat nicht geklappt.', 8000)
+    } finally {
+      note.hide()
+    }
+    if (!parts.length) return
+    const text = parts.join('\n\n')
+    if (this.doc === doc) {
+      doc.text = text // makes the handwriting findable in the search
+      this.requestSave()
+    }
+    const folder = file.parent && file.parent.path !== '/' ? file.parent.path : ''
+    const path = freePath(this.app, folder, `${file.basename} (Text)`, 'md')
+    await this.app.vault.create(path, `Aus [[${file.path}|${file.basename}]]\n\n${text}\n`)
+    await this.app.workspace.openLinkText(path, '', 'tab')
+  }
+}
+
+class FilePicker extends FuzzySuggestModal<TFile> {
+  constructor(app: InkView['app'], private files: TFile[], private cb: (f: TFile) => void) {
+    super(app)
+    this.setPlaceholder('PDF oder Bild wählen')
+  }
+  getItems() { return this.files }
+  getItemText(f: TFile) { return f.path }
+  onChooseItem(f: TFile) { this.cb(f) }
+}
+
+export async function newInk(plugin: BrainPlugin, folder?: string) {
+  const { app } = plugin
+  const parent = folder ?? app.fileManager.getNewFileParent(app.workspace.getActiveFile()?.path ?? '').path
+  const d = new Date()
+  const path = freePath(app, parent === '/' ? '' : parent, `Mitschrift ${d.getDate()}.${d.getMonth() + 1}.`, INK_EXT)
+  const f = await app.vault.create(path, write(emptyDoc()))
+  await plugin.openFile(f)
+}

@@ -1,0 +1,226 @@
+import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, setIcon } from 'obsidian'
+import { INK_EXT, diaryPath, ensureFolder, iso } from './data'
+import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
+import { InkView, VIEW_INK, newInk } from './ink'
+import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
+import { PdfIndex } from './search'
+import { SHAPES, UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
+
+const VIEW_SIDE = 'brain-side'
+
+interface Settings {
+  model: string
+  budget: number
+  startup: boolean
+  look: boolean
+  usage: { month: string; usd: number }
+  universe: UniverseSettings
+  chat: { role: 'user' | 'assistant'; text: string; done?: string[] }[]
+  recent: string[]
+  cards: Record<string, { box: number; due: string }>
+  focus: { end: number; min: number; log: Record<string, number> }
+}
+const defaults = (): Settings => ({
+  model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
+  universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} },
+})
+
+export default class BrainPlugin extends Plugin {
+  settings!: Settings
+  pdf!: PdfIndex
+  talk = new Talk(this)
+
+  async onload() {
+    const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
+    this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus } }
+    if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
+    this.pdf = new PdfIndex(this.app, `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/pdf-index.json`)
+
+    this.applyLook()
+    this.register(() => document.body.removeClass('brain-look'))
+
+    this.registerView(VIEW_ROOM, (l) => new RoomView(l, this))
+    this.registerView(VIEW_UNIVERSE, (l) => new UniverseView(l, this))
+    this.registerView(VIEW_INK, (l) => new InkView(l, this))
+    this.registerView(VIEW_SIDE, (l) => new SideView(l, this))
+    this.registerExtensions([INK_EXT], VIEW_INK)
+
+    this.addRibbonIcon('aperture', 'Brain: Zentrale', () => this.show('zentrale'))
+    this.addRibbonIcon('pencil', 'Brain: Mitschreiben', () => this.ink())
+    this.addRibbonIcon('orbit', 'Brain: Universum', () => this.universe())
+    for (const r of Object.keys(ROOMS) as Room[]) this.addCommand({ id: `raum-${r}`, name: ROOMS[r][0], icon: ROOMS[r][1], callback: () => this.show(r) })
+    this.addCommand({ id: 'universum', name: 'Universum', icon: 'orbit', callback: () => this.universe() })
+    this.addCommand({ id: 'mitschreiben', name: 'Neue Mitschrift', icon: 'pencil', callback: () => this.ink() })
+    this.addCommand({ id: 'tagebuch', name: 'Tagebuch von heute', icon: 'notebook-pen', callback: () => this.diary() })
+    this.addCommand({ id: 'faecher', name: 'Fächer anlegen', icon: 'folder-plus', callback: () => this.setup() })
+    this.addSettingTab(new BrainSettings(this))
+    this.registerEvent(this.app.workspace.on('file-menu', (m, f) => {
+      if (!(f instanceof TFile)) m.addItem((i) => i.setTitle('Neue Mitschrift').setIcon('pencil').onClick(() => newInk(this, f.path)))
+    }))
+    this.registerInterval(window.setInterval(() => this.checkFocus(), 1000))
+    // When the plugin is switched on or updated while Obsidian runs, its old tabs need a moment to come back.
+    const wait = this.app.workspace.layoutReady ? 500 : 0
+    this.app.workspace.onLayoutReady(() => window.setTimeout(() => void this.arrive(), wait))
+  }
+
+  private async arrive() {
+    const { workspace } = this.app
+    // Tabs in the background keep the ghost icon of a missing plugin until they are loaded again.
+    for (const type of [VIEW_ROOM, VIEW_UNIVERSE, VIEW_INK, VIEW_SIDE])
+      for (const l of workspace.getLeavesOfType(type))
+        if ((l.getViewState() as { icon?: string }).icon === 'lucide-ghost') await l.loadIfDeferred?.()
+    await this.addSide()
+    if (this.settings.startup) await this.show('zentrale')
+  }
+
+  /** Puts the Brain menu into the left sidebar, once, and in front of the tabs that are already there. */
+  private async addSide() {
+    const { workspace } = this.app
+    if (workspace.getLeavesOfType(VIEW_SIDE).length) return
+    const leaf = workspace.getLeftLeaf(false)
+    if (!leaf) return
+    await leaf.setViewState({ type: VIEW_SIDE, active: true })
+    await workspace.revealLeaf(leaf)
+    this.closeSide()
+  }
+  /** On the iPad the sidebar lies over the page unless it is pinned. */
+  closeSide() {
+    const side = this.app.workspace.leftSplit as { isPinned?: boolean; collapse(): void }
+    if (Platform.isMobile && !side.isPinned) side.collapse()
+  }
+
+  saveSettings() { return this.saveData(this.settings) }
+  /** Colours the rest of Obsidian to match. The palette in styles.css only applies in dark mode. */
+  applyLook(dark = false) {
+    document.body.toggleClass('brain-look', this.settings.look)
+    // Not in the public types, but it is what the switch under Settings, Appearance calls.
+    if (dark && this.settings.look) (this.app as { changeTheme?(t: 'obsidian'): void }).changeTheme?.('obsidian')
+  }
+
+  private checkFocus() {
+    const f = this.settings.focus
+    if (!f.end || Date.now() < f.end) return
+    const day = iso(new Date(f.end))
+    f.log[day] = (f.log[day] ?? 0) + f.min
+    f.end = 0
+    void this.saveSettings()
+    new Notice(`${f.min} Minuten geschafft. Mach eine Pause.`, 0)
+  }
+
+  async show(room: Room) {
+    const { workspace } = this.app
+    const recent = workspace.getMostRecentLeaf()
+    const leaf = recent?.view instanceof RoomView ? recent : (workspace.getLeavesOfType(VIEW_ROOM)[0] ?? workspace.getLeaf('tab'))
+    await leaf.setViewState({ type: VIEW_ROOM, state: { room }, active: true })
+    await workspace.revealLeaf(leaf)
+  }
+  /** Goes to the tab that already shows the file, otherwise opens a new one, so tabs don't pile up. */
+  async openFile(f: TFile, line?: number) {
+    const { workspace } = this.app
+    let leaf: WorkspaceLeaf | undefined
+    workspace.iterateRootLeaves((l) => { if (l.getViewState().state?.file === f.path) leaf ??= l })
+    leaf ??= workspace.getLeaf('tab')
+    await leaf.openFile(f, { active: true, eState: line == null ? undefined : { line } })
+    await workspace.revealLeaf(leaf)
+  }
+  async universe() {
+    const { workspace } = this.app
+    const l = workspace.getLeavesOfType(VIEW_UNIVERSE)[0] ?? workspace.getLeaf('tab')
+    if (!(l.view instanceof UniverseView)) await l.setViewState({ type: VIEW_UNIVERSE, active: true })
+    await workspace.revealLeaf(l)
+  }
+  ink() { return newInk(this) }
+  async diary() {
+    const path = diaryPath()
+    let f = this.app.vault.getAbstractFileByPath(path)
+    if (!f) {
+      await ensureFolder(this.app, 'Tagebuch')
+      f = await this.app.vault.create(path, `# ${new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })}\n\nHeute gut: `)
+    }
+    if (f instanceof TFile) await this.openFile(f)
+  }
+  setup() { new SetupModal(this).open() }
+}
+
+class SideView extends ItemView {
+  constructor(leaf: WorkspaceLeaf, private plugin: BrainPlugin) { super(leaf) }
+  getViewType() { return VIEW_SIDE }
+  getDisplayText() { return 'Brain' }
+  getIcon() { return 'brain' }
+  async onOpen() {
+    const el = this.contentEl, p = this.plugin
+    el.empty()
+    el.addClass('brain-app', 'brain-side')
+    const item = (icon: string, text: string, fn: () => unknown) => {
+      const b = el.createEl('button')
+      setIcon(b.createSpan(), icon)
+      b.createSpan({ text })
+      b.onclick = () => {
+        void fn()
+        p.closeSide()
+      }
+    }
+    el.createDiv({ cls: 'brain-label', text: 'Räume' })
+    for (const r of Object.keys(ROOMS) as Room[]) item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
+    el.createDiv({ cls: 'brain-label', text: 'Werkzeuge' })
+    item('pencil', 'Mitschreiben', () => p.ink())
+    item('orbit', 'Universum 3D', () => p.universe())
+    item('notebook-pen', 'Tagebuch', () => p.diary())
+    item('folder-plus', 'Fächer anlegen', () => p.setup())
+  }
+}
+
+class SetupModal extends Modal {
+  constructor(private plugin: BrainPlugin) { super(plugin.app) }
+  onOpen() {
+    const p = this.plugin
+    this.titleEl.setText('Fächer anlegen')
+    this.contentEl.createEl('p', { text: 'Ein Fach pro Zeile. Jedes bekommt einen Ordner mit einer Übersichtsnotiz. Was es schon gibt, bleibt unverändert.' })
+    const t = this.contentEl.createEl('textarea', { cls: 'brain-setup' })
+    t.value = 'Deutsch\nEnglisch\nMathe\nPhysik\nDIC\nFSST\nHWE\nKSN\nMTRS\nLabor\nWerkstätte\nGeografie\nGeschichte'
+    new Setting(this.contentEl).setName('Dunkle Weltraum-Farben für ganz Obsidian')
+      .addToggle((x) => x.setValue(p.settings.look).onChange((v) => { p.settings.look = v }))
+    new Setting(this.contentEl).addButton((b) => b.setButtonText('Anlegen').setCta().onClick(async () => {
+      b.setDisabled(true)
+      p.applyLook(true)
+      await p.saveSettings()
+      const { vault } = p.app
+      let n = 0
+      for (const raw of t.value.split('\n')) {
+        const name = raw.trim().replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/^\.+/, '')
+        if (!name) continue
+        await ensureFolder(p.app, name)
+        const path = `${name}/${name}.md`
+        if (vault.getAbstractFileByPath(path)) continue
+        await vault.create(path, `# ${name}\n\n## Themen\n\n\n## Lernkarten\n\n`)
+        n++
+      }
+      this.close()
+      new Notice(n === 1 ? 'Ein Fach angelegt.' : `${n} Fächer angelegt.`)
+    }))
+  }
+  onClose() { this.contentEl.empty() }
+}
+
+class BrainSettings extends PluginSettingTab {
+  constructor(private brain: BrainPlugin) { super(brain.app, brain) }
+  display() {
+    const { containerEl: el, brain: p } = this
+    const s = p.settings
+    el.empty()
+    new Setting(el).setName('Claude-API-Schlüssel')
+      .setDesc('Von platform.claude.com. Bleibt nur auf diesem Gerät. Wird nach Verbrauch abgerechnet, getrennt vom Claude-Abo.')
+      .addText((t) => { t.inputEl.type = 'password'; t.setPlaceholder('sk-ant-…').setValue(getKey(this.app)).onChange((v) => setKey(this.app, v.trim())) })
+    new Setting(el).setName('Modell').addDropdown((d) => {
+      for (const [id, m] of Object.entries(MODELS)) d.addOption(id, m.label)
+      d.setValue(s.model).onChange(async (v) => { s.model = v; await p.saveSettings() })
+    })
+    const used = s.usage.month === iso().slice(0, 7) ? s.usage.usd : 0
+    new Setting(el).setName('Monatslimit in Dollar').setDesc(`Diesen Monat ungefähr ${used.toFixed(2)} $ verbraucht. Beim Limit stoppt Claude.`)
+      .addText((t) => t.setValue(String(s.budget)).onChange(async (v) => { const n = Number(v.replace(',', '.')); if (n >= 0 && v.trim()) { s.budget = n; await p.saveSettings() } }))
+    new Setting(el).setName('Weltraum-Farben für ganz Obsidian').setDesc('Schaltet Obsidian auf Dunkel.')
+      .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; p.applyLook(true); await p.saveSettings() }))
+    new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
+  }
+}

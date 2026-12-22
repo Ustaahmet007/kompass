@@ -1,0 +1,414 @@
+// Tests the built plugin inside the real Obsidian. The four parts run side by side, each in its own copy.
+const assert = require('assert')
+const { download, start, fill, iso } = require('./app.cjs')
+const { server } = require('./claude-server.cjs')
+
+const parts = {
+  async raeume({ pg, ok, shot, cmd, pause }) {
+    const nav = async (n) => { await pg.click(`.brain-nav button:has-text("${n}")`); await pause(400) }
+    const text = () => pg.textContent('.workspace-leaf.mod-active .brain-body')
+    const note = (p) => pg.evaluate((p) => app.vault.adapter.read(p), p)
+
+    // Day one: empty vault, light mode.
+    const side = await pg.evaluate(() => ({ tab: app.workspace.leftSplit.children[app.workspace.leftSplit.currentTab].view.getViewType(), closed: app.workspace.leftSplit.collapsed }))
+    assert.deepEqual(side, { tab: 'brain-side', closed: true })
+    await pg.click('.brain-start button')
+    await pg.click('.modal button.mod-cta')
+    await pg.waitForFunction(() => app.vault.getAbstractFileByPath('Physik/Physik.md') && document.body.hasClass('theme-dark'))
+    ok('Einrichten legt Fächer an und schaltet auf Dunkel')
+    await fill(pg)
+    await nav('Aufgaben')
+    await nav('Zentrale')
+    await pause(600)
+    await shot('zentrale')
+    const z = await text()
+    for (const x of ['Physik Test', 'in 3 Tagen', 'Sensor anschließen', '1 Aufgabe ist überfällig']) assert(z.includes(x), x)
+    ok('Zentrale zeigt Test, Projekt und Überfälliges')
+    for (const [w, h] of [[1366, 1024], [1210, 834], [1080, 810], [1180, 820]]) {
+      await pg.evaluate(([w, h]) => window.resizeTo(w, h), [w, h])
+      await pause(500)
+      const over = await pg.evaluate(() => { const e = document.querySelector('.workspace-leaf.mod-active .brain-page'); return e.scrollHeight - e.clientHeight })
+      assert(over <= 1, `Zentrale ist bei ${w}×${h} um ${over} Punkte zu hoch`)
+    }
+    ok('Zentrale passt quer auf iPad, iPad Air und iPad Pro ohne Scrollen')
+
+    await nav('Aufgaben')
+    assert.equal(await pg.textContent('.workspace-leaf.mod-active .view-header-title'), 'Aufgaben')
+    const t = await text()
+    assert(t.includes('Vokabeln lernen') && t.includes('Funktion f(g(x)) üben') && !t.includes('[['))
+    await pg.fill('.brain-input input', 'Schularbeit')
+    await pg.check('.brain-form input[type=checkbox]')
+    await pg.fill('.brain-date', iso(9))
+    await pg.press('.brain-input input', 'Enter')
+    await pg.waitForSelector('.brain-task:has-text("Schularbeit")')
+    await pg.click('.brain-task:has-text("Vokabeln") .brain-box')
+    await pause(900)
+    const list = await note('Aufgaben.md')
+    assert(list.includes(`- [ ] Schularbeit #test 📅 ${iso(9)}`) && list.includes('- [x] [[Essay|Vokabeln]]') && list.includes('- [ ] Protokoll'))
+    await shot('aufgaben')
+    ok('Aufgabe als Test eintragen und abhaken, direkt in der Notiz')
+    await nav('Projekt-Labor')
+    assert((await text()).includes('Wetterstation') && !(await text()).includes('Portfolio'))
+
+    await nav('Recherche')
+    await pg.fill('.brain-input input', 'resonanz')
+    await pg.press('.brain-input input', 'Enter')
+    await pg.waitForSelector('.brain-hit')
+    const hits = await pg.textContent('.brain-hits')
+    assert(hits.includes('Resonanzkatastrophe') && !hits.includes('[['))
+    await pause(300)
+    await shot('recherche')
+    ok('Recherche findet Text in einem echten PDF')
+
+    await nav('Lernkarten')
+    await pg.click('text=Antwort zeigen')
+    await pg.click('text=Gewusst')
+    assert.equal(await pg.evaluate(() => Object.values(brain.settings.cards)[0].due), iso(1))
+    await nav('Fokus')
+    await pg.click('text=25 Minuten')
+    await pg.evaluate(() => { brain.settings.focus.end = Date.now() - 1 })
+    await pg.waitForFunction(() => document.querySelector('.workspace-leaf.mod-active .brain-body').textContent.includes('Heute 25 Minuten'))
+    ok('Lernkarte kommt morgen wieder, Fokuszeit wird gezählt')
+    await pg.click('.workspace-leaf.mod-active .view-header-nav-buttons > :first-child')
+    await pause(400)
+    assert.equal(await pg.textContent('.brain-nav .on'), 'Lernkarten')
+    ok('Zurück führt in den vorigen Raum')
+    await pg.evaluate(() => { app.setting.open(); app.setting.openTabById('brain-zentrale') })
+    const field = (name) => pg.locator(`.setting-item:has-text("${name}")`)
+    await field('Claude-API-Schlüssel').locator('input').fill(' sk-ant-geheim ')
+    await field('Monatslimit').locator('input').fill('2,5')
+    await field('Weltraum-Farben').locator('.checkbox-container').click()
+    await pause(400)
+    await shot('einstellungen')
+    assert.deepEqual(await pg.evaluate(() => [app.secretStorage.getSecret('brain-claude-key'), brain.settings.budget, document.body.hasClass('brain-look')]), ['sk-ant-geheim', 2.5, false])
+    assert(!(await note('.obsidian/plugins/brain-zentrale/data.json')).includes('geheim'))
+    await field('Weltraum-Farben').locator('.checkbox-container').click()
+    await pg.evaluate(() => app.setting.close())
+    ok('Einstellungen werden übernommen')
+    // The day changes while the page is open.
+    await cmd('raum-aufgaben')
+    await pg.evaluate(() => { const v = app.workspace.getLeavesOfType('brain-room')[0].view; v.day = '2000-01-01'; app.workspace.trigger('layout-change') })
+    await pause(300)
+    assert.equal(await pg.evaluate(() => app.workspace.getLeavesOfType('brain-room')[0].view.day), iso(0))
+    // Updating the plugin keeps the tabs and does not add new ones.
+    const tabs = () => pg.evaluate(() => { const o = []; app.workspace.iterateAllLeaves((l) => { const s = l.getViewState(); if (s.type.startsWith('brain')) o.push(`${s.type} ${s.icon}`) }); return o.sort() })
+    await pg.evaluate(async () => { await brain.universe(); await brain.show('zentrale') })
+    const before = await tabs()
+    await pg.evaluate(async () => { await app.plugins.disablePlugin('brain-zentrale'); await app.plugins.enablePlugin('brain-zentrale'); window.brain = app.plugins.plugins['brain-zentrale'] })
+    await pause(1500)
+    assert.deepEqual(await tabs(), before)
+    ok('ein Update lässt die offenen Tabs in Ruhe')
+    for (const [w, h, n] of [[820, 1180, 'hochformat'], [640, 900, 'geteilt']]) {
+      await pg.evaluate(([w, h]) => window.resizeTo(w, h), [w, h])
+      await pause(700)
+      await shot(n)
+      assert(await pg.evaluate(() => { const e = document.querySelector('.workspace-leaf.mod-active .brain-page'); return e.scrollWidth <= e.clientWidth }), n)
+    }
+    ok('Hochformat und geteilter Bildschirm passen')
+  },
+
+  async universum({ pg, ok, shot, cmd, pause, touch }) {
+    await fill(pg)
+    await cmd('universum')
+    const view = `app.workspace.getLeavesOfType('brain-universe')[0].view`
+    const cam = () => pg.evaluate(`(({ yaw, zoom }) => ({ yaw, zoom }))(${view}.scene)`)
+    const active = () => pg.evaluate(() => { let n = 0; app.workspace.iterateRootLeaves(() => { n++ }); return [n, app.workspace.getActiveFile()?.path] })
+    await pg.click('text=Anpassen')
+    for (const s of ['Universum', 'Gehirn', 'Planet', 'Zeitspirale', 'Zellen', 'Umlaufbahnen']) {
+      await pg.click(`.brain-shapes button:has-text("${s}")`)
+      await pause(1100)
+      await shot(`universum-${s.toLowerCase()}`)
+    }
+    assert.equal(await pg.evaluate(() => brain.settings.universe.shape), 'umlaufbahnen')
+    await pg.click('.brain-uni-panel [aria-label="Schließen"]')
+    await pg.click('text=Drehung anhalten')
+    ok('sechs Formen')
+    const drag = async (from, step, n = 10) => {
+      await touch('touchStart', from)
+      for (let i = 1; i <= n; i++) await touch('touchMove', from.map(([x, y], k) => [x + step[k][0] * i, y + step[k][1] * i]))
+      await touch('touchEnd', [])
+    }
+    const a = await cam()
+    await drag([[20, 500]], [[30, 4]]) // starts at the very edge, where Obsidian would open its sidebar
+    const b = await cam()
+    assert(Math.abs(b.yaw - a.yaw) > 0.5)
+    await drag([[450, 500], [650, 500]], [[-10, 0], [10, 0]])
+    assert((await cam()).zoom > b.zoom * 1.6)
+    assert(await pg.evaluate(() => app.workspace.leftSplit.collapsed))
+    ok('ein Finger dreht, zwei Finger zoomen, die Seitenleiste bleibt zu')
+    await pg.click('text=Ansicht zurücksetzen')
+    await pause(400)
+    const tap = async (path) => {
+      const s = await pg.evaluate((path) => { const v = app.workspace.getLeavesOfType('brain-universe')[0].view, s = v.scene, r = v.canvas.getBoundingClientRect(); const p = s.pts.find((p) => (path ? p.file?.path === path : p.file?.extension === 'md' && p.sx > 150 && p.sx < 900 && p.sy > 100 && p.sy < 500 && s.hit(p.sx, p.sy) === p)); return { x: p.sx + r.left, y: p.sy + r.top, path: p.file.path } }, path)
+      await touch('touchStart', [[s.x, s.y]])
+      await touch('touchEnd', [])
+      await pause(700)
+      return s.path
+    }
+    const path = await tap()
+    const one = await active()
+    assert.equal(one[1], path)
+    await cmd('universum')
+    await tap(path)
+    assert.deepEqual(await active(), one)
+    ok('Antippen öffnet die Notiz, beim zweiten Mal im selben Tab')
+  },
+
+  async stift({ pg, ok, shot, cmd, pause, pen, touch }) {
+    await fill(pg)
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    const view = `app.workspace.getLeavesOfType('brain-ink')[0].view`
+    const count = () => pg.evaluate(`${view}.doc.pages.map((p) => p.s.length)`)
+    const saved = () => pg.evaluate(async () => { const v = app.workspace.getLeavesOfType('brain-ink')[0].view; return JSON.parse(await app.vault.adapter.read(v.file.path)).pages.map((p) => p.s.length) })
+    const at = async (n, pts) => { const b = await pg.locator('.brain-ink-page').nth(n).boundingBox(); return pts.map(([x, y]) => [b.x + x, b.y + y]) }
+    const label = (t) => pg.click(`.brain-ink-bar [aria-label="${t}"]`)
+
+    const says = (t) => pg.evaluate((t) => [...document.querySelectorAll('.notice')].some((n) => n.innerText.includes(t)), t)
+    const tap = async (x, y) => { const p = await at(0, [[x, y]]); await touch('touchStart', p); await touch('touchEnd', []) }
+    await tap(300, 300)
+    assert((await says('tipp oben auf die Hand')) && (await count())[0] === 0)
+    // A photo straight from the iPad becomes the first page of an empty notebook, and one undo removes it again.
+    const png = Buffer.from(await pg.evaluate(async () => { const b = new Uint8Array(await app.vault.adapter.readBinary('Physik/Tafelbild.png')); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s) }), 'base64')
+    const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), (async () => { await label('PDF oder Bild einfügen'); await pg.click('.menu-item:has-text("Kamera")') })()])
+    await chooser.setFiles({ name: 'image.png', mimeType: 'image/png', buffer: png })
+    await pg.waitForFunction(() => app.workspace.getLeavesOfType('brain-ink')[0].view.doc.pages[0].bg?.file.endsWith('image.png'))
+    assert.deepEqual(await count(), [0])
+    await label('Rückgängig')
+    assert(!(await pg.evaluate(`${view}.doc.pages[0].bg`)))
+    ok('Foto vom iPad einfügen, Hinweis für alle ohne Stift')
+
+    await pen(await at(0, Array.from({ length: 80 }, (_, i) => [90 + i * 7, 210 + Math.sin(i / 7) * 60])))
+    await label('Textmarker')
+    await pen(await at(0, [[90, 330], [300, 332], [600, 330]]))
+    const first = await pg.evaluate(`${view}.doc.pages[0].s[0].p`)
+    assert(first.length > 100 && new Set(first.filter((_, i) => i % 3 === 2)).size > 3)
+    await label('Radierer')
+    await pen(await at(0, [[320, 310], [320, 350]]))
+    assert.deepEqual(await count(), [1])
+    await label('Rückgängig')
+    assert.deepEqual(await count(), [2])
+    await label('Wiederholen')
+    await label('Rückgängig')
+    await label('Stift')
+    assert(await pg.evaluate(() => [...document.querySelectorAll('.brain-width div')].every((d) => d.offsetWidth > 15)))
+    await shot('mitschrift')
+    ok('Druckstärke, Textmarker, Radierer, Rückgängig')
+
+    // Fingers: ignored until switched on, two fingers scroll and zoom.
+    await pause(1100)
+    await tap(200, 400)
+    assert.deepEqual(await count(), [2])
+    await label('Mit dem Finger schreiben')
+    await tap(200, 400)
+    assert.deepEqual(await count(), [3])
+    const z = () => pg.evaluate(`({ zoom: ${view}.zoom, top: ${view}.scroller.scrollTop })`)
+    await touch('touchStart', [[400, 600], [600, 600]])
+    for (let i = 1; i <= 10; i++) await touch('touchMove', [[400 - i * 8, 600 - i * 10], [600 + i * 8, 600 - i * 10]])
+    await touch('touchEnd', [])
+    const zoomed = await z()
+    assert(zoomed.zoom > 1.6 && zoomed.top > 100, JSON.stringify(zoomed))
+    assert.deepEqual(await count(), [3])
+    await label('Mit dem Finger schreiben')
+    ok('Finger schreibt nur auf Wunsch, zwei Finger scrollen und zoomen')
+
+    // Pencil plus resting palm. Chromium has no pencil touches, so the events are made by hand the way iPadOS sends them.
+    const palm = await pg.evaluate(() => {
+      const v = app.workspace.getLeavesOfType('brain-ink')[0].view, el = v.els[0], sc = v.scroller, r = sc.getBoundingClientRect()
+      const T = (id, x, y, touchType) => Object.defineProperty(new Touch({ identifier: id, target: el, clientX: r.left + x, clientY: r.top + y }), 'touchType', { value: touchType })
+      const fire = (type, all, changed) => { const e = new TouchEvent(type, { bubbles: true, cancelable: true, touches: all, targetTouches: all, changedTouches: changed }); el.dispatchEvent(e); return e.defaultPrevented }
+      const P = (type, id, kind, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: kind, pressure: 0.5, clientX: r.left + x, clientY: r.top + y }))
+      v.setZoom(1, 0, 0)
+      sc.scrollTop = 0
+      const n = v.doc.pages[0].s.length, hand = [T(1, 500, 400, 'direct'), T(2, 560, 420, 'direct')]
+      fire('touchstart', hand, hand) // the palm lands first, as two touches
+      P('pointerdown', 9, 'pen', 100, 300)
+      const tip = T(3, 100, 300, 'stylus')
+      const blocked = fire('touchstart', [...hand, tip], [tip])
+      for (let i = 1; i < 20; i++) { P('pointermove', 9, 'pen', 100 + i * 5, 300 + (i % 4) * 5); fire('touchmove', [T(1, 500 + i, 400 + i * 3, 'direct'), hand[1], tip], [hand[0]]) }
+      P('pointerup', 9, 'pen', 200, 300)
+      fire('touchend', hand, [tip])
+      fire('touchmove', [T(1, 520, 480, 'direct'), hand[1]], [hand[0]])
+      fire('touchend', [], hand)
+      const strokes = v.doc.pages[0].s.length - n
+      // Finger writing is on and the hand lands first: it must neither write nor keep the pencil from writing.
+      v.finger = true
+      v.lastPen = -1e6
+      const m = v.doc.pages[0].s.length
+      P('pointerdown', 20, 'touch', 500, 400)
+      P('pointermove', 20, 'touch', 520, 420)
+      P('pointerdown', 21, 'pen', 100, 500)
+      P('pointermove', 20, 'touch', 540, 440)
+      for (let i = 1; i < 9; i++) P('pointermove', 21, 'pen', 100 + i * 9, 500)
+      P('pointerup', 21, 'pen', 180, 500)
+      P('pointerup', 20, 'touch', 540, 440)
+      v.finger = false
+      const added = v.doc.pages[0].s.slice(m)
+      return { strokes, zoom: v.zoom, top: sc.scrollTop, blocked, both: added.length, left: added[0]?.p[0] < 200 }
+    })
+    assert.deepEqual(palm, { strokes: 1, zoom: 1, top: 0, blocked: true, both: 1, left: true })
+    ok('aufgelegte Hand stört den Stift nicht')
+
+    await pause(2600)
+    assert.deepEqual(await saved(), await count())
+    // More is written while Obsidian still reports the save before.
+    const old = await pg.evaluate(`app.vault.adapter.read(${view}.file.path)`)
+    await pen(await at(0, [[100, 460], [200, 470], [300, 460]]))
+    const n = await count()
+    await pg.evaluate((old) => app.workspace.getLeavesOfType('brain-ink')[0].view.setViewData(old, false), old)
+    assert.deepEqual(await count(), n)
+    ok('speichert von selbst und verliert dabei keine neuen Striche')
+
+    const insert = async (name, wait) => { await label('PDF oder Bild einfügen'); await pg.click('.menu-item:has-text("Aus dem Vault")'); await pg.waitForSelector('.prompt input'); await pg.fill('.prompt input', name); await pause(200); await pg.keyboard.press('Enter'); await pause(wait) }
+    await insert('Skript', 1500)
+    assert.equal((await count()).length, 3)
+    await pen(await at(1, [[100, 260], [350, 265], [600, 260]]))
+    await shot('mitschrift-pdf')
+    await insert('Tafelbild', 800)
+    assert.equal((await count()).length, 4)
+    await pg.click('.brain-ink-bar [aria-label="Mehr"]')
+    await pg.click('.menu-item:has-text("löschen")')
+    assert.equal((await count()).length, 3)
+    await label('Rückgängig')
+    assert.equal((await count()).length, 4)
+    ok('Seite löschen und zurückholen')
+    // Closed right after writing: the last stroke has to be in the file at once, not two seconds later.
+    await pause(2500)
+    await pen(await at(1, [[100, 360], [350, 365], [600, 360]]))
+    const before = await count(), path = await pg.evaluate(`${view}.file.path`)
+    await pg.evaluate(() => app.workspace.getLeavesOfType('brain-ink')[0].detach())
+    await pause(300)
+    assert.deepEqual(JSON.parse(await pg.evaluate((p) => app.vault.adapter.read(p), path)).pages.map((p) => p.s.length), before)
+    await pg.evaluate((p) => brain.openFile(app.vault.getAbstractFileByPath(p)), path)
+    await pause(600)
+    assert.deepEqual(await count(), before)
+    ok('PDF und Bild beschreiben, Schließen und Öffnen erhält alles')
+
+    await pg.evaluate(`(() => { const v = ${view}; for (let i = 0; i < 40; i++) v.doc.pages.push({ h: 1414, s: [] }); v.layout() })()`)
+    await pause(500)
+    assert((await pg.locator('.brain-ink-page canvas').count()) < 8)
+    const claude = await server(pg)
+    await pg.evaluate(() => app.secretStorage.setSecret('brain-claude-key', 'sk-test'))
+    claude.say('Die Schwingung')
+    claude.say('Zweite Seite')
+    await pg.evaluate(`${view}.toText()`)
+    const text = await pg.evaluate(async () => app.vault.read(app.vault.getFiles().find((f) => f.basename.endsWith('(Text)'))))
+    assert(text.includes('Die Schwingung') && text.includes('Zweite Seite') && claude.sent[0].body.messages[0].content[0].source.media_type === 'image/jpeg')
+    claude.close()
+    ok('lange Hefte schonen den Speicher, Handschrift wird zu Text')
+    const kept = await pg.evaluate(`(() => { const v = ${view}; v.setViewData('{kaputt', true); return v.getViewData() })()`)
+    assert.equal(kept, '{kaputt')
+    ok('eine beschädigte Datei wird nie überschrieben')
+  },
+
+  async claude({ pg, ok, shot, cmd, pause }) {
+    await fill(pg)
+    const api = await server(pg)
+    await cmd('raum-claude')
+    const ask = async (q) => { await pg.fill('.brain-foot input', q); await pg.press('.brain-foot input', 'Enter') }
+    const last = () => pg.evaluate(() => [...document.querySelectorAll('.msg')].at(-1)?.innerText)
+    const idle = async () => { await pg.waitForFunction(() => !brain.talk.busy, null, { timeout: 15000 }); await pause(250) }
+    const usd = () => pg.evaluate(() => brain.settings.usage.usd)
+    const has = (p) => pg.evaluate((p) => !!app.vault.getAbstractFileByPath(p), p)
+    const notices = () => pg.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => n.innerText).join('|'))
+
+    await ask('Hallo')
+    await pause(300)
+    assert((await notices()).includes('API-Schlüssel'))
+    assert.equal(await pg.inputValue('.brain-foot input'), 'Hallo')
+    await pg.evaluate(() => app.secretStorage.setSecret('brain-claude-key', 'sk-test'))
+    ok('fehlender Schlüssel wird erklärt, die Frage bleibt stehen')
+
+    api.say([{ type: 'thinking', signature: 'sig' }, { type: 'text', text: 'Ich lege das an.' },
+      { type: 'tool_use', id: 'a', name: 'notiz_anlegen', input: { pfad: '.obsidian/plugins/x', inhalt: 'x' } },
+      { type: 'tool_use', id: 'b', name: 'notiz_anlegen', input: { pfad: 'Physik/Lernplan', inhalt: '# Lernplan' } }], 'tool_use')
+    api.say(`Dein **Lernplan** liegt in [[Lernplan]].\n\n1. [[Schwingungen]] lesen, vor allem $T = \\frac{1}{f}$\n2. Karten üben\n\n${'Und noch etwas mehr Text. '.repeat(6)}`, 'end_turn', { ms: 60 })
+    await ask('Mach mir einen Lernplan für Physik')
+    await pg.waitForFunction(() => document.querySelector('.msg.wait .text')?.innerText.includes('Lernplan liegt'))
+    assert(await pg.isVisible('text=Stopp'))
+    await idle()
+    await shot('claude')
+    const m = api.sent[1].body.messages, res = m.at(-1).content, req = api.sent[0]
+    assert(res[0].is_error && !res[1].is_error && m.at(-2).content[0].signature === 'sig' && (await has('Physik/Lernplan.md')))
+    assert(req.body.stream && req.body.fallbacks === 'default' && req.headers.authorization === 'Bearer sk-test' && req.body.tools.every((t) => t.eager_input_streaming))
+    assert(Math.abs((await usd()) - 0.012) < 1e-9)
+    ok('Antwort erscheint laufend, Notiz angelegt, .obsidian gesperrt, Kosten gezählt')
+    await pg.click('.msg a.internal-link:has-text("Schwingungen")')
+    await pause(500)
+    assert.equal(await pg.evaluate(() => app.workspace.getActiveFile()?.path), 'Physik/Schwingungen.md')
+    await cmd('raum-claude')
+
+    api.say('Langer Text. '.repeat(80), 'end_turn', { ms: 60 })
+    const cost = await usd()
+    await ask('Erzähl viel')
+    await pg.waitForFunction(() => document.querySelector('.msg.wait .text')?.innerText.length > 60)
+    await pg.click('text=Stopp')
+    await idle()
+    assert((await last()).includes('Langer Text') && (await last()).includes('Gestoppt') && (await usd()) > cost)
+    ok('Stopp behält den Text und zählt ihn mit')
+
+    api.say([{ type: 'tool_use', id: 'c', name: 'notiz_anlegen', raw: '{"pfad": "Kaputt.md", "inhalt": "halb' }], 'tool_use')
+    api.say('Nochmal versucht.')
+    await ask('Notiz')
+    await idle()
+    assert(!(await has('Kaputt.md')) && api.sent.at(-1).body.messages.at(-1).content[0].content.includes('INVALID_JSON'))
+    api.say([{ type: 'thinking', signature: 'alt' }, { type: 'tool_use', id: 'x', name: 'notiz_anlegen', input: { pfad: 'Kaputt.md', inhalt: 'x' } },
+      { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } }, { type: 'tool_use', id: 'y', name: 'aufgaben_zeigen', input: {} }], 'tool_use')
+    api.say('Fertig nach dem Wechsel.')
+    await ask('Weiter')
+    await idle()
+    assert.deepEqual(api.sent.at(-1).body.messages.at(-2).content.map((x) => x.type), ['fallback', 'tool_use'])
+    assert(!(await has('Kaputt.md')))
+    ok('halbe Notizen werden nie geschrieben, auch nicht beim Modellwechsel')
+
+    for (const [status, type, want] of [[401, 'authentication_error', 'Schlüssel stimmt nicht'], [402, 'billing_error', 'Guthaben ist leer'], [400, 'invalid_request_error', 'zu groß']]) {
+      api.fail(status, type, 'zu groß')
+      await ask('Fehler')
+      await idle()
+      assert((await notices()).includes(want), want)
+    }
+    api.say('Es bricht mitten im Satz', '', { cut: true })
+    await ask('Netz weg')
+    await idle()
+    assert((await last()).includes('Es bricht') && (await last()).includes('Unterbrochen'))
+    ok('falscher Schlüssel, leeres Guthaben und Verbindungsabbruch')
+
+    api.say('Im Hintergrund fertig.', 'end_turn', { ms: 80 })
+    await ask('Hintergrund')
+    await pause(150)
+    await pg.evaluate(() => app.workspace.getLeavesOfType('brain-room').forEach((l) => l.detach()))
+    await idle()
+    await cmd('raum-claude')
+    assert((await last()).includes('Hintergrund fertig'))
+    await pg.evaluate(() => { brain.settings.budget = 0.001 })
+    await ask('Limit')
+    await idle()
+    assert((await notices()).includes('Monatslimit'))
+    assert(!(await pg.evaluate(() => app.vault.adapter.read('.obsidian/plugins/brain-zentrale/data.json'))).includes('sk-test'))
+    api.close()
+    ok('Antwort übersteht das Schließen, Limit stoppt, Schlüssel steht nicht in den Einstellungen')
+  },
+}
+
+;(async () => {
+  download()
+  const only = process.argv.slice(2)
+  const names = Object.keys(parts).filter((n) => !only.length || only.includes(n))
+  const failed = await Promise.all(names.map(async (name) => {
+    let a
+    try {
+      a = await start(name)
+      await parts[name](a)
+      const bad = a.errors.filter((e) => !/Failed to load resource|ERR_/.test(e))
+      assert.deepEqual(bad, [])
+      return 0
+    } catch (e) {
+      console.error(`FEHLER ${name}: ${e.stack}`)
+      await a?.shot(`fehler-${name}`).catch(() => {})
+      return 1
+    } finally {
+      await a?.close()
+    }
+  }))
+  process.exit(failed.some(Boolean) ? 1 : 0)
+})()
