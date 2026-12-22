@@ -108,6 +108,8 @@
   .brain-hit { padding: 11px 0; border-bottom: 1px solid var(--b-line); cursor: pointer; }
   .brain-hit .snip { font-size: 13px; line-height: 1.4; margin-top: 3px; color: #c8d6df; overflow-wrap: anywhere; }
   .brain-hit .tag { font-size: 10px; border: 1px solid var(--b-line); border-radius: 8px; padding: 1px 6px; background: none; color: inherit; }
+  .brain-hit .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
+  .brain-hit .pages button { min-width: 40px; height: 34px; padding: 0 10px; border: 1px solid var(--b-line); border-radius: 17px; background: var(--b-card); color: var(--b-cyan); box-shadow: none; }
   .brain-hit .meter { width: 70px; flex: none; }
   .brain-hit .meter div { height: 3px; background: var(--b-cyan); border-radius: 2px; }
 

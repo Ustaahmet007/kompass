@@ -114,7 +114,7 @@ export class RoomView extends ItemView {
     this.body.createEl('h1', { text: t })
     this.body.createDiv({ cls: 'brain-dim lead', text: sub })
   }
-  private show(f: TFile, line?: number) { void this.plugin.openFile(f, line) }
+  private show(f: TFile, at?: number) { void this.plugin.openFile(f, at) }
   private card(parent: HTMLElement, name: string, sub: string, onOpen: () => void) {
     const c = parent.createDiv('brain-card')
     const h = c.createDiv('brain-row')
@@ -347,7 +347,7 @@ export class RoomView extends ItemView {
 
   // ---------- Recherche ----------
   private async recherche(run: number) {
-    this.title('Recherche', 'Gib ein Thema ein. Das Brain zeigt, wo es vorkommt, auch in PDFs und umgewandelten Mitschriften, und wie die Fundstellen zusammenhängen.')
+    this.title('Recherche', 'Gib ein Thema ein. Das Brain sucht in Notizen, PDFs und Handschrift aus Goodnotes und zeigt, wie die Fundstellen zusammenhängen. Eigene Mitschriften findet es, sobald sie in Text umgewandelt sind.')
     const find = (v: string) => {
       this.query = v
       const s = this.plugin.settings
@@ -367,7 +367,7 @@ export class RoomView extends ItemView {
     const pairs = links(this.app).filter(([a, b]) => own.has(a) && own.has(b))
     const scans = this.plugin.pdf.scans().length
     info.setText((hits.length ? `${plural(hits.length, 'Fundstelle', 'Fundstellen')}, ${plural(pairs.length, 'Verbindung', 'Verbindungen')} untereinander.` : `Nichts gefunden zu „${this.query}".`)
-      + (scans ? ` Bei ${plural(scans, 'PDF', 'PDFs')} mit Handschrift oder Scans zählt nur der Name.` : ''))
+      + (scans ? ` Bei ${plural(scans, 'PDF', 'PDFs')} ohne lesbaren Text zählt nur der Name.` : ''))
     if (!hits.length) return
     const split = this.body.createDiv('brain-split')
     this.web(split.createDiv('brain-web').createEl('canvas'), shown, pairs)
@@ -381,7 +381,13 @@ export class RoomView extends ItemView {
       t.createDiv('meter').createDiv().style.width = `${Math.round((h.score / hits[0].score) * 100)}%`
       r.createDiv({ cls: 'brain-dim', text: h.file.parent?.path === '/' ? 'Vault' : h.file.parent?.path ?? '' })
       if (h.snippet) r.createDiv({ cls: 'snip', text: h.snippet })
-      r.onclick = () => this.show(h.file)
+      if (h.pages.length) {
+        const p = r.createDiv('pages')
+        p.createSpan({ cls: 'brain-dim', text: 'Seite' })
+        for (const n of h.pages.slice(0, 15)) p.createEl('button', { text: String(n), attr: { 'aria-label': `Seite ${n} öffnen` } }).onclick = (e) => { e.stopPropagation(); this.show(h.file, n) }
+        if (h.pages.length > 15) p.createSpan({ cls: 'brain-dim', text: `und ${h.pages.length - 15} weitere` })
+      }
+      r.onclick = () => this.show(h.file, h.page)
     }
   }
   private web(c: HTMLCanvasElement, hits: Hit[], pairs: [string, string][]) {
@@ -434,7 +440,7 @@ export class RoomView extends ItemView {
     c.onclick = (e) => {
       const r = c.getBoundingClientRect()
       const s = spots.find((p) => Math.hypot(p.x - e.clientX + r.left, p.y - e.clientY + r.top) < 24)
-      if (s) this.show(s.h.file)
+      if (s) this.show(s.h.file, s.h.page)
     }
   }
 

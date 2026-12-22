@@ -17,8 +17,9 @@ export async function pdfPage(doc: any, n: number, width: number, height = Infin
   return c
 }
 
-interface Entry { mtime: number; pages: number; text: string }
-/** Next to no text means handwriting, photos or a scan. */
+/** `text` has one line per page. `ink`: exported on an iPad, so the text may be handwriting that was recognised with mistakes. */
+export interface Entry { mtime: number; pages: number; text: string; ink: boolean }
+/** Next to no text: photos, a scan, or handwriting that nobody has recognised. */
 export const isScan = (e: Entry) => e.text.replace(/\s/g, '').length < e.pages * 20
 
 /** Text of PDFs, kept in memory and in a small index file so that each PDF is read only once. */
@@ -44,13 +45,16 @@ export class PdfIndex {
   private async read(f: TFile): Promise<Entry | null> {
     if (f.stat.size > MAX_SIZE) return null
     const { mtime } = f.stat
-    let text = '', pages = 0
+    let text = '', pages = 0, ink = false
     try {
       const doc = await openPdf(this.app, f)
       try {
+        // Goodnotes puts the handwriting it recognised into the PDF as invisible text.
+        const { info } = await doc.getMetadata()
+        ink = /Quartz PDFContext|goodnotes|notability/i.test(`${info?.Producer} ${info?.Creator}`)
         for (pages = 0; pages < doc.numPages; pages++) {
-          const c = await (await doc.getPage(pages + 1)).getTextContent()
-          text += c.items.map((x: { str?: string }) => x.str ?? '').join(' ') + '\n'
+          const { items } = await (await doc.getPage(pages + 1)).getTextContent()
+          text += items.map((x: { str?: string; hasEOL?: boolean }) => (x.str ?? '') + (x.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ') + '\n'
         }
       } finally {
         await doc.destroy()
@@ -60,7 +64,7 @@ export class PdfIndex {
       return null // not remembered: the file may just not have been downloaded yet
     }
     this.changed = true
-    this.map[f.path] = { mtime, pages, text }
+    this.map[f.path] = { mtime, pages, text, ink }
     // iPadOS may end the app in the middle of a big vault. Next time it continues from here.
     if (Date.now() - this.saved > 5000) await this.save()
     return this.map[f.path]

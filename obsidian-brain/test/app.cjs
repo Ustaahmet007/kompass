@@ -83,6 +83,26 @@ exports.start = async (name) => {
 
 const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 exports.iso = iso
+/** A PDF like Goodnotes exports it: the handwriting it recognised is in there as text, mistakes included. */
+exports.notebook = (...pages) => {
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}]>>`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Producer(iOS Version 27 Quartz PDFContext)>>']
+  for (const t of pages) {
+    const s = `BT /F 16 Tf 40 780 Td (${t}) Tj ET`
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F 3 0 R>>>>/Contents ${objs.length + 2} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`)
+  }
+  let pdf = '%PDF-1.4\n'
+  const at = objs.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj${o}endobj\n`; return p })
+  const x = pdf.length
+  pdf += `xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${at.length + 1}/Root 1 0 R/Info 4 0 R>>\nstartxref\n${x}\n%%EOF`
+  return Buffer.from(pdf, 'latin1').toString('base64')
+}
+/** Puts a file into the vault. */
+exports.put = (pg, path, b64) => pg.evaluate(async ([path, b64]) => {
+  const dir = path.split('/')[0]
+  if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir)
+  await app.vault.createBinary(path, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer)
+}, [path, b64])
 /** A small school vault with a printed PDF, a handwritten one without any text, and a picture. */
 exports.fill = async (pg) => {
   const br = await chromium.launch(), p = await br.newPage()

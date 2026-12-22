@@ -1,6 +1,6 @@
 // Tests the built plugin inside the real Obsidian. The four parts run side by side, each in its own copy.
 const assert = require('assert')
-const { download, start, fill, iso } = require('./app.cjs')
+const { download, start, fill, iso, notebook, put } = require('./app.cjs')
 const { server } = require('./claude-server.cjs')
 
 const parts = {
@@ -59,10 +59,34 @@ const parts = {
     await pg.waitForSelector('.brain-hit')
     const hits = await pg.textContent('.brain-hits')
     assert(hits.includes('Resonanzkatastrophe') && !hits.includes('[['))
-    assert((await text()).includes('Bei 1 PDF mit Handschrift oder Scans zählt nur der Name.'))
+    assert((await text()).includes('Bei 1 PDF ohne lesbaren Text zählt nur der Name.'))
     await pause(300)
     await shot('recherche')
     ok('Recherche findet Text in einem echten PDF')
+
+    // Handwriting is found although Goodnotes got letters wrong, on the right page. Printed PDFs are taken literally.
+    await put(pg, 'Physik/Versuch.pdf', notebook('Versuch: Auslenkang klein halten', 'Pendal: Die Masse spielt keine Rolle', 'Hier ist nur eine Skizze', 'Pendel am Faden, Lange messen'))
+    const find = async (q) => {
+      await pg.evaluate(() => document.querySelectorAll('.brain-body .lead').forEach((e) => e.remove()))
+      await pg.fill('.brain-input input', q)
+      await pg.press('.brain-input input', 'Enter')
+      await pg.waitForFunction(() => [...document.querySelectorAll('.workspace-leaf.mod-active .lead')].some((e) => /^(\d+ Fundstelle|Nichts gefunden zu)/.test(e.textContent)))
+      return pg.evaluate(() => [...document.querySelectorAll('.brain-hit')].map((h) => [h.querySelector('b').textContent, ...[...h.querySelectorAll('.pages button')].map((b) => +b.textContent)]))
+    }
+    for (const [q, want] of [['Pendel', [['Versuch', 2, 4]]], ['auslenkung', [['Versuch', 1]]], ['Länge Pendel', [['Versuch', 4]]], ['Eigenfrequenz', [['Skript', 1]]], ['Eigenfreqenz', []], ['Trigonometrie', []]])
+      assert.deepEqual(await find(q), want, q)
+    const page = () => pg.waitForFunction(() => app.workspace.getMostRecentLeaf().view.viewer?.child?.pdfViewer?.pdfViewer?.currentPageNumber).then((h) => h.jsonValue())
+    await find('Pendel')
+    await shot('recherche-handschrift')
+    await pg.click('.brain-hit')
+    await pause(1200)
+    assert.equal(await page(), 4)
+    await cmd('raum-recherche')
+    await pg.click('.brain-hit .pages button:has-text("2")')
+    await pause(900)
+    assert.deepEqual([await page(), await pg.evaluate(() => app.workspace.getLeavesOfType('pdf').length)], [2, 1])
+    await cmd('raum-recherche')
+    ok('Recherche findet Handschrift aus Goodnotes trotz Lesefehlern und öffnet die richtige Seite')
 
     await nav('Lernkarten')
     await pg.click('text=Antwort zeigen')
@@ -386,6 +410,13 @@ const parts = {
     assert.deepEqual(res2.slice(5).map((x) => (x.is_error ? 'genug' : x.content.length - 1)), [6, 6, 6, 4, 'genug'])
     const seen = await pg.evaluate(async (d) => { const i = new Image(); i.src = `data:image/jpeg;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const px = g.getImageData(0, 0, c.width, c.height).data; let dark = 0, light = 0; for (let k = 0; k < px.length; k += 4) if (px[k] < 90) dark++; else if (px[k] > 240) light++; return { long: Math.max(i.width, i.height), dark: dark > 1000, light: light > dark * 10 } }, p1[1].source.data)
     assert.deepEqual(seen, { long: 1560, dark: true, light: true })
+    await put(pg, 'Physik/Versuch.pdf', notebook('Versuch: Auslenkang klein halten', 'Pendal: Die Masse spielt keine Rolle', 'Pendel am Faden, Lange messen'))
+    api.say([use('g', 'notizen_suchen', { suche: 'Pendel' }), use('h', 'notiz_lesen', { pfad: 'Physik/Versuch.pdf' })], 'tool_use')
+    api.say('Auf Seite 3.')
+    await ask('Wo steht etwas zum Pendel?')
+    await idle()
+    const [where, words] = api.sent.at(-1).body.messages.at(-1).content.map((x) => x.content)
+    assert(where.startsWith('Physik/Versuch.pdf (Seite 2, 3): ') && words.startsWith('[Handschrift ist hier automatisch erkannt') && words.includes('\n[Seite 3] Pendel am Faden'))
     ok('Claude schaut sich Handschrift in PDFs an, höchstens 30 Seiten pro Frage')
 
     for (const [status, type, want] of [[401, 'authentication_error', 'Schlüssel stimmt nicht'], [402, 'billing_error', 'Guthaben ist leer'], [400, 'invalid_request_error', 'zu groß']]) {

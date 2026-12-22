@@ -28,7 +28,7 @@ So kommen zum Beispiel alle Hefte aus Goodnotes in den Vault, egal wie viele MB 
 
 Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, bekommt seine eigene Farbe. Zum Weiterschreiben eine neue Mitschrift anlegen und das Heft über das Blatt mit dem Plus einfügen.
 
-Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Handschrift in PDFs findet sie nur über den Namen der Datei. Claude kann sich die Seiten aber ansehen.
+Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Deine Handschrift findet sie mit, ganz ohne Claude: Goodnotes legt den erkannten Text unsichtbar in die PDF. Auch falsch erkannte Buchstaben stören meistens nicht, und die Treffer öffnen gleich die richtige Seite. Skizzen und Formeln findet die Suche kaum, und PDFs ohne erkannten Text nur über den Namen. Claude kann sich alle Seiten ansehen.
 
 ## Claude
 

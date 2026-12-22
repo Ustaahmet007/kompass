@@ -155,8 +155,8 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 /** Pages Claude may look at in one go and for one question. One page is about 2,200 tokens, with Opus roughly a cent. */
 const LOOK = 6, LOOK_MAX = 30
 const TOOLS = [
-  tool('notizen_suchen', 'Durchsucht Notizen, Mitschriften und PDFs im Vault. Alle Wörter müssen im Namen oder Text vorkommen. Liefert Pfade mit Ausschnitt.', { suche: str('Suchwörter') }, ['suche']),
-  tool('notiz_lesen', 'Liest den Text einer Notiz, Mitschrift oder PDF. Handschrift in PDFs ist darin nicht enthalten.', { pfad: str('Pfad im Vault') }, ['pfad']),
+  tool('notizen_suchen', 'Durchsucht Notizen, Mitschriften und PDFs im Vault. Alle Wörter müssen im Namen oder Text vorkommen. Liefert Pfade mit Ausschnitt, bei PDFs auch die Seiten.', { suche: str('Suchwörter') }, ['suche']),
+  tool('notiz_lesen', 'Liest den Text einer Notiz, Mitschrift oder PDF. Handschrift in PDFs ist darin fehlerhaft oder fehlt ganz.', { pfad: str('Pfad im Vault') }, ['pfad']),
   tool('pdf_ansehen', `Zeigt dir ${LOOK} Seiten einer PDF als Bilder, für Handschrift, Skizzen und Formeln. Höchstens ${LOOK_MAX} Seiten pro Frage, also schau gezielt.`, { pfad: str('Pfad der PDF'), ab_seite: { type: 'integer', description: 'Erste Seite, weglassen für den Anfang' } }, ['pfad']),
   tool('notiz_anlegen', 'Legt eine neue Markdown-Notiz an. Überschreibt nie eine bestehende.', { pfad: str('Neuer Pfad, z. B. Physik/Schwingungen.md'), inhalt: str('Markdown') }, ['pfad', 'inhalt']),
   tool('notiz_ergaenzen', 'Hängt Text ans Ende einer bestehenden Markdown-Notiz an.', { pfad: str('Pfad der Notiz'), inhalt: str('Markdown') }, ['pfad', 'inhalt']),
@@ -191,13 +191,13 @@ async function runTool(job: Job, name: string, input: Record<string, unknown>): 
     case 'notizen_suchen': {
       const words = arg('suche').toLowerCase().split(/\s+/)
       const hits = await search(app, arg('suche'), pdf, (nr, of) => live.onStep?.(`liest deine PDFs zum ersten Mal (${nr} von ${of})`), live.signal)
-      const out = hits.slice(0, 15).map((h) => `${h.file.path}: ${h.snippet}`)
+      const out = hits.slice(0, 15).map((h) => `${h.file.path}${h.pages.length ? ` (Seite ${h.pages.slice(0, 12).join(', ')})` : ''}: ${h.snippet}`)
       if (!out.length) out.push('Nichts gefunden.')
       // Say what the search could not see, best guesses first, so that nobody takes "not found" for "not there".
       const fit = (p: string) => words.filter((w) => p.toLowerCase().includes(w)).length
       const scans = pdf.scans().sort((a, b) => fit(b.file.path) - fit(a.file.path) || b.file.stat.mtime - a.file.stat.mtime)
       if (scans.length)
-        out.push(`\nHandschrift oder Scans, hier zählt bei der Suche nur der Name. Hineinschauen geht mit pdf_ansehen:`,
+        out.push('\nPDFs ohne lesbaren Text, hier zählt bei der Suche nur der Name. Hineinschauen geht mit pdf_ansehen:',
           ...scans.slice(0, 40).map((s) => `${s.file.path}${s.pages ? ` (${s.pages} Seiten)` : ''}`), ...(scans.length > 40 ? [`und ${scans.length - 40} weitere`] : []))
       return out.join('\n')
     }
@@ -225,11 +225,13 @@ async function runTool(job: Job, name: string, input: Record<string, unknown>): 
     }
     case 'notiz_lesen': {
       const f = file()
-      const t = await textOf(app, f, pdf)
+      let t: string
       if (f.extension === 'pdf') {
         const e = await pdf.get(f)
-        if (!e || isScan(e)) return `${t.trim()}\n[In dieser PDF steht kaum Text. Handschrift und Scans siehst du mit pdf_ansehen.]`.trim()
-      }
+        t = !e || isScan(e) ? '[In dieser PDF steht kaum Text. Handschrift und Scans siehst du mit pdf_ansehen.]\n'
+          : e.ink ? '[Handschrift ist hier automatisch erkannt, mit Fehlern und ohne Skizzen. Genau siehst du die Seiten mit pdf_ansehen.]\n' : ''
+        t += e?.text.trimEnd().split('\n').map((p, i) => `[Seite ${i + 1}] ${p}`).join('\n') ?? ''
+      } else t = await textOf(app, f)
       if (!t) return 'Kein lesbarer Text. Bei Mitschriften muss zuerst "In Text umwandeln" benutzt werden.'
       return t.length > 60_000 ? `${t.slice(0, 60_000)}\n[Gekürzt: die Datei hat ${t.length} Zeichen.]` : t
     }

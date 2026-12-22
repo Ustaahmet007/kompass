@@ -115,13 +115,13 @@ export default class BrainPlugin extends Plugin {
     await leaf.setViewState({ type: VIEW_ROOM, state: { room }, active: true })
     await workspace.revealLeaf(leaf)
   }
-  /** Goes to the tab that already shows the file, otherwise opens a new one, so tabs don't pile up. */
-  async openFile(f: TFile, line?: number) {
+  /** Goes to the tab that already shows the file, otherwise opens a new one, so tabs don't pile up. `at` is a line, in PDFs a page. */
+  async openFile(f: TFile, at?: number) {
     const { workspace } = this.app
     let leaf: WorkspaceLeaf | undefined
     workspace.iterateRootLeaves((l) => { if (l.getViewState().state?.file === f.path) leaf ??= l })
     leaf ??= workspace.getLeaf('tab')
-    await leaf.openFile(f, { active: true, eState: line == null ? undefined : { line } })
+    await leaf.openFile(f, { active: true, eState: at == null ? undefined : f.extension === 'pdf' ? { subpath: `#page=${at}` } : { line: at } })
     await workspace.revealLeaf(leaf)
   }
   async universe() {
