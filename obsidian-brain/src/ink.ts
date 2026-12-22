@@ -1,5 +1,5 @@
 import { FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, setIcon } from 'obsidian'
-import { INK_EXT, freePath, hash, noSwipe } from './data'
+import { INK_EXT, chooseFile, freePath, hash, noSwipe } from './data'
 import { ClaudeError, transcribe } from './claude'
 import { openPdf, pdfPage } from './pdf'
 import { Doc, Page, Paper, Stroke, read, write } from './strokes'
@@ -602,19 +602,12 @@ export class InkView extends TextFileView {
     }))
     m.showAtMouseEvent(e)
   }
-  /** Opens the system's own picker, which on the iPad offers photos, camera and files. */
   private importFile() {
-    // Has to be part of the page, otherwise iPadOS may forget it before the choice is made.
-    const input = this.contentEl.createEl('input', { type: 'file', cls: 'brain-hidden', attr: { accept: 'application/pdf,image/*' } })
-    input.onchange = async () => {
-      const f = input.files?.[0]
-      input.remove()
-      if (!f || !this.file) return
+    chooseFile(this.contentEl, 'application/pdf,image/*', async (f) => {
+      if (!this.file) return
       const path = await this.app.fileManager.getAvailablePathForAttachment(f.name, this.file.path)
       await this.insert(await this.app.vault.createBinary(path, await f.arrayBuffer()))
-    }
-    input.oncancel = () => input.remove()
-    input.click()
+    })
   }
   private pickFile() {
     const files = this.app.vault.getFiles().filter((f) => /^(pdf|png|jpe?g|webp|gif|heic|heif)$/i.test(f.extension)).sort((a, b) => b.stat.mtime - a.stat.mtime)

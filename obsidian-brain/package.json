@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
-    "test": "npm run build && node test/run.cjs"
+    "pack": "npm run build && node pack.mjs",
+    "test": "npm run pack && node test/run.cjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

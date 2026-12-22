@@ -1,4 +1,4 @@
-// Starts the real Obsidian (downloaded once) in its own mobile mode, at iPad size, with an empty throwaway vault.
+// Starts the real Obsidian (downloaded once) in its own mobile mode, at iPad size, with an empty throwaway vault or the packed one.
 const { chromium } = require('playwright')
 const { execFileSync, spawn } = require('child_process')
 const fs = require('fs'), net = require('net'), os = require('os'), path = require('path')
@@ -27,11 +27,12 @@ const stop = (proc) => { const dir = running.get(proc); running.delete(proc); tr
 process.on('exit', () => running.forEach((_, proc) => stop(proc)))
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1))
 
-exports.start = async (name) => {
+exports.start = async (name, zip) => {
   const port = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `brain-${name}-`)), vault = path.join(dir, 'vault')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `brain-${name}-`)), vault = path.join(dir, 'Brain')
   const plugin = path.join(vault, '.obsidian/plugins/brain-zentrale')
-  fs.mkdirSync(vault)
+  if (zip) execFileSync('unzip', ['-q', zip, '-d', dir])
+  else fs.mkdirSync(vault)
   fs.mkdirSync(path.join(dir, 'obsidian'))
   fs.writeFileSync(path.join(dir, 'obsidian/obsidian.json'), JSON.stringify({ vaults: { a: { path: vault, ts: 1, open: true } }, updateDisabled: true }))
   const proc = spawn('xvfb-run', ['-a', '-s', '-screen 0 1600x1300x24', bin, '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`], {
@@ -52,14 +53,18 @@ exports.start = async (name) => {
     await pg.evaluate(() => { localStorage.setItem('language', 'de'); localStorage.setItem('EmulateMobile', '1'); window.resizeTo(1180, 820); location.reload() })
     await exports.pause(1500)
     await ready()
-    // Only now, as a plugin that is there on the first start makes Obsidian ask whether the vault can be trusted.
-    fs.mkdirSync(plugin, { recursive: true })
-    for (const f of ['main.js', 'manifest.json', 'styles.css']) fs.copyFileSync(path.join(root, f), path.join(plugin, f))
     const errors = []
     pg.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     pg.on('pageerror', (e) => errors.push(e.stack || e.message))
-    await pg.evaluate(async () => { await app.plugins.setEnable(true); await app.plugins.loadManifests(); await app.plugins.enablePluginAndSave('brain-zentrale'); window.brain = app.plugins.plugins['brain-zentrale'] })
+    if (zip) await pg.click('.modal button:has-text("Dem Ersteller vertrauen und Erweiterungen aktivieren")')
+    else {
+      // Only now, as a plugin that is there on the first start makes Obsidian ask whether the vault can be trusted.
+      fs.mkdirSync(plugin, { recursive: true })
+      for (const f of ['main.js', 'manifest.json', 'styles.css']) fs.copyFileSync(path.join(root, f), path.join(plugin, f))
+      await pg.evaluate(async () => { await app.plugins.setEnable(true); await app.plugins.loadManifests(); await app.plugins.enablePluginAndSave('brain-zentrale') })
+    }
     await pg.waitForSelector('.brain-nav')
+    await pg.evaluate(() => { window.brain = app.plugins.plugins['brain-zentrale'] })
     const cdp = await pg.context().newCDPSession(pg)
     fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true })
     return {

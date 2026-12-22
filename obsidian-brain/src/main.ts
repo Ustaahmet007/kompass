@@ -1,5 +1,5 @@
 import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { INK_EXT, cleanName, diaryPath, ensureFolder, iso } from './data'
+import { INK_EXT, chooseFile, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { InkView, VIEW_INK, newInk } from './ink'
 import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
@@ -29,6 +29,9 @@ const defaults = (): Settings => ({
   chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] },
 })
 
+/** Everything a version consists of. */
+const PARTS = ['main.js', 'styles.css', 'manifest.json']
+
 export default class BrainPlugin extends Plugin {
   settings!: Settings
   pdf!: PdfIndex
@@ -39,7 +42,7 @@ export default class BrainPlugin extends Plugin {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
     this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus } }
     if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
-    this.pdf = new PdfIndex(this.app, `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/pdf-index.json`)
+    this.pdf = new PdfIndex(this.app, `${this.home}/pdf-index.json`)
 
     this.applyLook()
     this.register(() => document.body.removeClass('brain-look'))
@@ -99,6 +102,31 @@ export default class BrainPlugin extends Plugin {
   closeSide() {
     const side = this.app.workspace.leftSplit as { isPinned?: boolean; collapse(): void }
     if (Platform.isMobile && !side.isPinned) side.collapse()
+  }
+
+  private get home() { return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}` }
+  /** New versions come as one file, because the iPad hides the folder plugins live in. If the new one doesn't start, the old one comes back. */
+  async update(file: File) {
+    const { app, home } = this, { id } = this.manifest, { adapter } = app.vault
+    const u = await file.text().then((t) => JSON.parse(t) as { id?: string; files?: Record<string, string> } | null).catch(() => null)
+    const next = PARTS.map((n) => u?.files?.[n])
+    if (u?.id !== id || !next.every((t) => typeof t === 'string')) return void new Notice('Das ist kein Update für Brain.')
+    // Not in the public types, but it is how BRAT updates plugins as well.
+    const { plugins, setting } = app as unknown as {
+      plugins: { manifests: Record<string, { version: string }>; loadManifests(): Promise<void>; disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<boolean> }
+      setting: { close(): void }
+    }
+    const install = async (texts: string[]) => {
+      for (const [i, n] of PARTS.entries()) await adapter.write(`${home}/${n}`, texts[i])
+      await plugins.loadManifests()
+      await plugins.disablePlugin(id)
+      return plugins.enablePlugin(id)
+    }
+    const old = await Promise.all(PARTS.map((n) => adapter.read(`${home}/${n}`)))
+    setting.close()
+    const works = await install(next)
+    if (!works) await install(old)
+    new Notice(works ? `Brain ${plugins.manifests[id].version} ist installiert.` : 'Die neue Version startet nicht. Die alte läuft weiter.', 8000)
   }
 
   saveSettings() { return this.saveData(this.settings) }
@@ -192,8 +220,8 @@ class SideView extends ItemView {
     item('pencil', 'Mitschreiben', () => p.ink())
     item('orbit', 'Universum 3D', () => p.universe())
     item('notebook-pen', 'Tagebuch', () => p.diary())
-    item('folder-plus', 'Fächer anlegen', () => p.setup())
     item('folder-input', 'Hefte sortieren', () => p.sort())
+    item('folder-plus', 'Fächer anlegen', () => p.setup())
   }
 }
 
@@ -248,5 +276,7 @@ class BrainSettings extends PluginSettingTab {
     new Setting(el).setName('Weltraum-Farben für ganz Obsidian').setDesc('Schaltet Obsidian auf Dunkel.')
       .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; p.applyLook(true); await p.saveSettings() }))
     new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
+    new Setting(el).setName('Update einspielen').setDesc(`Du hast Brain ${p.manifest.version}. Neue Versionen kommen als Datei „Brain-Update". Notizen und Einstellungen bleiben.`)
+      .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFile(el, '.json,application/json', (f) => void p.update(f))))
   }
 }

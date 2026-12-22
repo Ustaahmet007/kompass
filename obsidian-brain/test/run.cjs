@@ -1,7 +1,8 @@
 // Tests the built plugin inside the real Obsidian. The parts run side by side, each in its own copy.
-const assert = require('assert')
+const assert = require('assert'), fs = require('fs'), path = require('path')
 const { download, start, fill, iso, notebook, put } = require('./app.cjs')
 const { server } = require('./claude-server.cjs')
+const dist = path.join(__dirname, '../dist')
 
 const parts = {
   async raeume({ pg, ok, shot, cmd, pause }) {
@@ -133,6 +134,57 @@ const parts = {
       assert(await pg.evaluate(() => { const e = document.querySelector('.workspace-leaf.mod-active .brain-page'); return e.scrollWidth <= e.clientWidth }), n)
     }
     ok('Hochformat und geteilter Bildschirm passen')
+  },
+
+  async paket({ pg, ok, shot, cmd, pause, pen, errors }) {
+    // start() has unpacked Brain.zip and only tapped on "trust", as on the iPad.
+    assert.deepEqual(await pg.evaluate(() => [app.vault.getName(), app.workspace.activeLeaf.view.getViewType(), app.vault.getFiles().map((f) => f.path)]), ['Brain', 'brain-room', ['Lies mich.md']])
+    await shot('paket')
+    await pg.click('.brain-start button')
+    await pg.click('.modal button.mod-cta')
+    await pg.waitForSelector('.notice:has-text("Fächer angelegt")')
+    ok('Brain.zip ist ein fertiger Vault, nach dem Vertrauen ist die Zentrale offen')
+
+    const { version } = require('../package.json')
+    const update = JSON.parse(fs.readFileSync(path.join(dist, `Brain-Update-${version}.json`), 'utf8'))
+    const load = async (u) => {
+      await pg.evaluate(() => { document.querySelectorAll('.notice').forEach((n) => n.remove()); app.setting.open(); app.setting.openTabById('brain-zentrale') })
+      const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('.setting-item:has-text("Update einspielen") button')])
+      await chooser.setFiles({ name: 'Brain-Update.json', mimeType: 'application/json', buffer: Buffer.from(typeof u === 'string' ? u : JSON.stringify(u)) })
+      await pg.waitForSelector('.notice')
+      return pg.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => n.innerText).join('\n'))
+    }
+    const files = () => pg.evaluate(() => Promise.all(['main.js', 'styles.css', 'manifest.json'].map((n) => app.vault.adapter.read(`.obsidian/plugins/brain-zentrale/${n}`))))
+    const first = await files()
+    for (const wrong of ['Hallo', 'null', '{}', { id: 'dataview', files: update.files }, { id: update.id, files: { 'main.js': 'x' } }]) assert.equal(await load(wrong), 'Das ist kein Update für Brain.')
+    assert.deepEqual(await files(), first)
+
+    // A stroke from a second ago isn't saved yet when the plugin is replaced.
+    await pg.keyboard.press('Escape')
+    await pg.evaluate(async () => { brain.settings.budget = 7; await brain.saveSettings() })
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    const page = await pg.evaluate(() => app.workspace.activeLeaf.view.file.path)
+    const b = await pg.locator('.brain-ink-page').first().boundingBox()
+    await pen([[200, 200], [240, 220], [300, 240]].map(([x, y]) => [b.x + x, b.y + y]))
+    const strokes = () => pg.evaluate(async (p) => JSON.parse(await app.vault.adapter.read(p) || '{"pages":[{"s":[]}]}').pages[0].s.length, page)
+    assert.equal(await strokes(), 0)
+    const neu = { ...update.files, 'main.js': `${update.files['main.js']}\nwindow.neueVersion = true`, 'manifest.json': update.files['manifest.json'].replace(`"${version}"`, '"9.9.9"') }
+    assert.equal(await load({ id: update.id, files: neu }), 'Brain 9.9.9 ist installiert.')
+    assert.deepEqual(await pg.evaluate(() => [window.neueVersion, app.plugins.plugins['brain-zentrale'].manifest.version, app.plugins.plugins['brain-zentrale'].settings.budget]), [true, '9.9.9', 7])
+    assert.equal(await strokes(), 1)
+    await pause(1500)
+    assert.equal(await pg.locator('.brain-nav').count(), 1)
+    ok('Update aus einer Datei, Einstellungen und der letzte Strich bleiben')
+
+    assert.deepEqual(errors.splice(0), [])
+    await load({ id: update.id, files: { ...neu, 'main.js': 'throw new Error("kaputt")' } })
+    await pg.waitForSelector('.notice:has-text("Die neue Version startet nicht. Die alte läuft weiter.")')
+    assert(errors.splice(0).every((e) => e.includes('kaputt')))
+    assert((await files())[0].endsWith('window.neueVersion = true'))
+    await cmd('sortieren')
+    await pg.waitForSelector('.modal:has-text("Hefte sortieren")')
+    ok('nach einem kaputten Update läuft die alte Version weiter')
   },
 
   async sortieren({ pg, ok, shot, cmd, pause }) {
@@ -522,7 +574,7 @@ const parts = {
   const failed = await Promise.all(names.map(async (name) => {
     let a
     try {
-      a = await start(name)
+      a = await start(name, name === 'paket' && path.join(dist, 'Brain.zip'))
       await parts[name](a)
       const bad = a.errors.filter((e) => !/Failed to load resource|ERR_/.test(e))
       assert.deepEqual(bad, [])

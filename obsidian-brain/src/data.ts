@@ -20,6 +20,19 @@ export const isNote = (f: TFile) => ['md', INK_EXT, 'pdf'].includes(f.extension)
 export const notesOf = (app: App) => app.vault.getFiles().filter(isNote)
 export const topFolder = (f: TFile) => (f.path.includes('/') ? f.path.split('/')[0] : 'Lose Notizen')
 
+/** Opens the system's own picker, which on the iPad offers photos, camera and files. */
+export function chooseFile(el: HTMLElement, accept: string, done: (f: File) => void) {
+  // Has to be part of the page, otherwise iPadOS may forget it before the choice is made.
+  const input = el.createEl('input', { type: 'file', cls: 'brain-hidden', attr: { accept } })
+  input.onchange = () => {
+    const f = input.files?.[0]
+    input.remove()
+    if (f) done(f)
+  }
+  input.oncancel = () => input.remove()
+  input.click()
+}
+
 export interface Task {
   file: TFile
   line: number

@@ -6,13 +6,26 @@ Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in 
 
 Ein Computer ist nicht nötig. In Klammern stehen die englischen Namen.
 
-1. **Obsidian** aus dem App Store laden oder aktualisieren und einen Vault anlegen. In iCloud ist er gleich gesichert.
-2. Einstellungen → **Externe Erweiterungen** (Community plugins) → zulassen → **Durchsuchen** (Browse) → **BRAT** suchen, installieren und aktivieren.
-3. Einstellungen → BRAT → **Beta-Plugin hinzufügen** (Add beta plugin):
+1. **Obsidian** aus dem App Store laden und irgendeinen Vault anlegen. Damit entsteht in der App „Dateien" der Ordner Obsidian.
+2. `Brain.zip` in „Dateien" sichern und antippen. Daneben entsteht der Ordner „Brain". Das ist ein fertiger Vault, in dem das Plugin schon steckt.
+3. Den Ordner „Brain" in den Ordner Obsidian bewegen: „Auf meinem iPad" → Obsidian, oder iCloud Drive → Obsidian. Er gehört neben den anderen Vault, nicht hinein.
+4. In Obsidian das Menü links öffnen, unten auf den Namen des Vaults tippen → **Vaults verwalten** (Manage vaults) → **Brain**.
+5. **Dem Ersteller vertrauen und Erweiterungen aktivieren** (Trust author and enable plugins). Fragt Obsidian nicht danach, ist beim Entpacken der unsichtbare Ordner mit dem Plugin verloren gegangen.
+6. Die Zentrale öffnet sich. Dort auf **Fächer anlegen** tippen.
+
+**Updates** kommen als eine Datei `Brain-Update-….json`: Einstellungen → Brain → **Update einspielen**. Notizen und Einstellungen bleiben, und wenn die neue Version nicht startet, kommt die alte zurück. `Brain.zip` ist nur für das erste Mal: Ein zweiter Ordner „Brain" könnte den ersten samt Notizen ersetzen.
+
+Beide Dateien erstellt `npm run pack` im Ordner `dist`.
+
+### In einen Vault, den es schon gibt
+
+Das geht über BRAT, sobald es auf GitHub ein Release gibt:
+
+1. Einstellungen → **Externe Erweiterungen** (Community plugins) → zulassen → **Durchsuchen** (Browse) → **BRAT** suchen, installieren und aktivieren.
+2. Einstellungen → BRAT → **Beta-Plugin hinzufügen** (Add beta plugin):
    - Repository: `ustaahmet007/kompass`
    - Version: **Neueste Version** (Latest version)
    - Häkchen bei „Plugin nach der Installation aktivieren", dann **Plugin hinzufügen** (Add plugin)
-4. Die Zentrale öffnet sich. Dort auf **Fächer anlegen** tippen.
 
 Damit Updates von selbst kommen: in den BRAT-Einstellungen „Beta-Plugins beim Start automatisch aktualisieren" einschalten.
 
@@ -65,8 +78,9 @@ Aufgaben und Tests kannst du auch im Raum „Aufgaben" eintippen, Lernkarten kan
 ```bash
 npm install
 npm run build        # erzeugt main.js und styles.css
+npm run pack         # dazu Brain.zip und die Update-Datei in dist
 npm test             # testet im echten Obsidian, Bilder in test/out
-node test/run.cjs stift   # nur ein Teil: raeume, universum, stift oder claude
+node test/run.cjs stift   # nur ein Teil: raeume, paket, sortieren, universum, stift oder claude
 ```
 
 Die Tests laufen unter Linux mit `xvfb` und Playwright. Beim ersten Mal laden sie Obsidian von GitHub und starten es in seiner mobilen Ansicht mit einem leeren Wegwerf-Vault. Claude wird dabei durch einen lokalen Server ersetzt.
