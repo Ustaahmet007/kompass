@@ -400,7 +400,8 @@ export class Sky {
       const dt = Math.min(0.05, (t - last) / 1000)
       last = t
       if (this.canvas.clientHeight !== h0) this.canvas.style.height = `${h0}px`
-      if (!this.trip && !this.held && !this.still && !this.near) this.scene.yaw += dt * 0.05 * this.o().speed
+      // Close up it turns more slowly, so that names can still be read and tapped.
+      if (!this.trip && !this.held && !this.still && !this.pinch) this.scene.yaw += (dt * 0.05 * this.o().speed * (this.near ? 0.6 : 1)) / Math.max(1, this.scene.zoom)
       const { shape } = this.o(), tilt = FACE[shape][1]
       if (shape !== this.scene.shape) this.build() // chosen here or in the full view
       this.scene.pitch += (tilt - this.scene.pitch) * 0.08
