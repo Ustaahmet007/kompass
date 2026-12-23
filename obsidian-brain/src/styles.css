@@ -47,37 +47,42 @@
   .brain-nav span, .brain-chips span { display: inline-flex; }
   .brain-nav svg, .brain-chips svg { width: 16px; height: 16px; }
   .brain-body { max-width: 1240px; margin: 0 auto; padding: 4px 20px calc(40px + env(safe-area-inset-bottom)); }
-  .brain-body:not(.room-zentrale):not(.room-recherche) { max-width: 860px; }
-  .brain-body.room-zentrale { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .brain-body:not(.room-zentrale) { max-width: 860px; }
+  .brain-body.room-zentrale { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
-  .time { font-size: 44px; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
-  .time sup { font-size: 15px; color: var(--b-cyan); margin-left: 4px; vertical-align: 20px; }
-  .brain-start { display: flex; gap: 14px; align-items: center; justify-content: space-between; border: 1px solid var(--b-cyan); border-radius: 14px; padding: 12px 16px; margin: 12px 0; line-height: 1.4; }
-  .brain-deck { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; margin: 8px 0; }
-  .brain-deck .mid { text-align: center; }
-  .brain-deck .col { display: flex; flex-direction: column; gap: 14px; }
-  /* As big as the iPad allows, so that the whole page still fits without scrolling. */
-  .brain-orb canvas { width: 100%; height: clamp(300px, calc(100vh - 465px), 440px); display: block; cursor: pointer; }
+  .brain-start { display: flex; gap: 14px; align-items: center; justify-content: space-between; border: 1px solid var(--b-cyan); border-radius: 14px; padding: 12px 16px; margin: 12px 0; line-height: 1.4; background: var(--b-card); }
+
+  /* The start page: the galaxy fills the background, the question floats above it. */
+  &.home { background: radial-gradient(circle at 50% 50%, #0b1322, #04060b 75%); }
+  &.home .brain-nav { background: none; }
+  .brain-sky { position: sticky; top: 0; height: 0; z-index: 0; }
+  .brain-sky canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: pan-y; }
+  .brain-body.room-zentrale { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: calc(100% - 60px); pointer-events: none; transition: opacity 0.35s; }
+  .brain-body.room-zentrale > * { pointer-events: auto; }
+  &.flying .brain-body, &.flying .brain-nav { opacity: 0; pointer-events: none; }
+  .brain-hero.brain-hero { width: 100%; max-width: 680px; margin: 12px auto 0; text-align: center; pointer-events: none; }
+  .brain-hero > * { pointer-events: auto; }
+  .brain-hero h1 { font-size: 34px; text-shadow: 0 0 18px #04060b; }
+  .brain-hero > .brain-dim { font-size: 16px; color: #c8d6df; margin-bottom: 14px; text-shadow: 0 0 10px #04060b; }
+  .brain-hero .brain-input { text-align: left; }
+  .brain-answer:not(:empty) { text-align: left; background: rgba(12, 19, 33, 0.9); border: 1px solid var(--b-line); border-radius: 16px; padding: 6px 14px 4px; }
+  .brain-found { padding: 8px 0; border-top: 1px solid var(--b-line); cursor: pointer; }
+  .brain-found .snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brain-answer .brain-chips { margin: 8px 0; }
+  .brain-deck { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: end; margin-top: auto; padding-top: 24px; transition: opacity 0.35s; }
+  &.asked .brain-deck, &.asked .brain-hero > .brain-chips { display: none; }
+  .brain-deck.brain-deck { pointer-events: none; }
+  .brain-deck > * { pointer-events: auto; }
   .brain-card { background: var(--b-card); border: 1px solid var(--b-line); border-radius: 14px; padding: 10px 14px 12px; margin-bottom: 14px; }
-  .brain-deck .brain-card { margin: 0; }
-  .brain-item { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 8px 0; border-top: 1px solid var(--b-line); cursor: pointer; }
-  .brain-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .brain-item div { grid-column: 1 / -1; }
-  .brain-strip { display: grid; grid-template-columns: repeat(14, 1fr); text-align: center; margin: 6px 0 8px; }
-  .brain-strip div { display: flex; flex-direction: column; font-size: 11px; padding-bottom: 4px; border-bottom: 2px solid transparent; }
-  .brain-strip span { color: var(--b-dim); font-size: 10px; }
-  .brain-strip .has { border-color: #4d7cff; }
-  .brain-strip .exam { border-color: #ff9d3c; }
-  .brain-strip .today b { color: var(--b-cyan); }
-  .brain-fact { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; font-size: 13px; padding: 5px 0; cursor: pointer; }
-  .brain-fact b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .brain-msg { border-left: 2px solid #4d7cff; padding: 2px 0 2px 10px; margin: 8px 0; font-size: 13px; line-height: 1.4; cursor: pointer; }
-  .brain-msg.ki { border-color: var(--b-cyan); }
-  .brain-nums div { display: flex; flex-direction: column; }
-  .brain-nums { display: grid; grid-template-columns: repeat(4, 1fr); margin: 6px 0; }
-  .brain-nums b { font-size: 20px; color: var(--b-dim); }
-  .brain-nums span { font-size: 11px; color: var(--b-dim); }
-  .brain-nums .on b { color: #fff; }
+  .brain-deck .brain-card { margin: 0; background: rgba(14, 22, 38, 0.86); }
+  .brain-card > .brain-btn { margin-top: 10px; }
+  .brain-card > .brain-chips { margin: 10px 0 0; }
+  .brain-slot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; cursor: pointer; }
+  .brain-slot b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: normal; }
+  .brain-slot span { flex: none; }
+  .brain-slot.on b { color: var(--b-cyan); font-weight: 600; }
+  .brain-head { margin: 26px 0 4px; }
+  .brain-tick { flex: none; width: 40px; height: 44px; display: grid; place-items: center; margin-left: -9px; }
   .brain-task { display: flex; align-items: center; gap: 4px; min-height: 40px; }
   .brain-task a { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .brain-task .when { font-size: 12px; color: var(--b-dim); flex: none; }
@@ -87,7 +92,6 @@
   .brain-box::before { content: ""; width: 17px; height: 17px; border: 1.5px solid #9fb4c2; border-radius: 6px; }
   .brain-task.done .brain-box::before { background: var(--b-cyan); border-color: var(--b-cyan); }
 
-  .brain-ask { max-width: 620px; margin: 6px auto 0; }
   .brain-input { display: flex; align-items: center; gap: 6px; background: rgba(20, 34, 56, 0.9); border: 1px solid rgba(39, 201, 234, 0.5); border-radius: 26px; padding: 5px 6px 5px 18px; margin-bottom: 14px; }
   .brain-input:focus-within { border-color: var(--b-cyan); }
   .brain-input input { flex: 1; min-width: 0; height: 40px; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; outline: none; color: #fff; font-size: 16px; font-family: inherit; }
@@ -130,6 +134,8 @@
   .brain-flash .brain-btn { display: inline-block; }
   .brain-flash .face { font-size: 22px; line-height: 1.4; margin: 26px 0; }
   .brain-flash .answer { color: var(--b-cyan); }
+  .time { line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+  .brain-said { flex-basis: 100%; min-height: 18px; color: var(--b-cyan); font-size: 14px; }
   .brain-focus { text-align: center; padding: 30px 0; }
   .brain-focus .time { font-size: 96px; margin-bottom: 24px; }
   .brain-week { display: flex; justify-content: center; align-items: flex-end; gap: 14px; text-align: center; font-size: 12px; min-height: 140px; }
@@ -171,6 +177,13 @@
   .brain-ink-page canvas.marker { opacity: 0.38; }
   .brain-ink-topic { display: block; width: 100%; max-width: 620px; height: 40px; margin: 0 auto 10px; padding: 0 14px; font-size: 16px; text-align: center; color: #e8f0f5; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--b-line); border-radius: 12px; user-select: text; -webkit-user-select: text; }
   .brain-ink-rub { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border: 2px solid #1f6feb; background: rgba(31, 111, 235, 0.12); border-radius: 50%; pointer-events: none; }
+  .brain-act.brain-act { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-radius: 11px; background: none; color: #dbe8ef; font-size: 14px; }
+  .brain-act:disabled { opacity: 0.35; }
+  .brain-act span { display: inline-flex; }
+  .brain-ink-loop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .brain-ink-loop polyline { fill: rgba(31, 111, 235, 0.08); stroke: #1f6feb; stroke-width: 2.5; stroke-dasharray: 7 5; }
+  .brain-ink-frame { position: absolute; border: 1.5px dashed #1f6feb; border-radius: 4px; background: rgba(31, 111, 235, 0.05); pointer-events: none; }
+  .brain-ink-frame div { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 50%; background: #1f6feb; border: 2px solid #fff; }
   .brain-ink-nr { position: absolute; right: 10px; bottom: 6px; font-size: 11px; color: #8494a3; z-index: 1; pointer-events: none; }
 
   /* ---------- sidebar ---------- */
@@ -182,10 +195,10 @@
 
   /* The page can be much narrower than the screen when the sidebar is pinned or the iPad is split. */
   &.brain-page { container-type: inline-size; }
-  @container (max-width: 1000px) {
-    .brain-deck { grid-template-columns: 1fr 1fr; }
-    .brain-deck .mid { grid-column: 1 / -1; grid-row: 1; }
-    .brain-orb canvas { height: 330px; }
+  @container (min-width: 901px) {
+    .brain-answer:not(:empty) { max-width: 480px; }
+    .brain-hero:has(.brain-answer:not(:empty)) { max-width: none; text-align: left; }
+    .brain-hero:has(.brain-answer:not(:empty)) .brain-input { max-width: 480px; }
   }
   @container (max-width: 680px) {
     .brain-deck, .brain-split { grid-template-columns: 1fr; }
@@ -195,6 +208,8 @@
   }
 }
 
+.view-action.brain-write { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; }
+.brain-app.brain-modal { background: none; font-family: inherit; }
 input.brain-hidden { position: fixed; opacity: 0; z-index: -1; pointer-events: none; }
 textarea.brain-setup.brain-setup { width: 100%; height: 260px; font-size: 16px; }
 textarea.brain-plan.brain-plan { width: 260px; height: 200px; font-size: 16px; }

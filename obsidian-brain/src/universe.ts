@@ -142,6 +142,8 @@ export class Scene {
   focus = -1
   /** Width covered by the settings panel, so the scene can sit beside it. */
   inset = 0
+  /** Only these stars shine and show their names, for example what a search found. */
+  glow: Set<string> | null = null
   /** 0 to 1 while the growth is playing, otherwise 1. */
   grow = 1
 
@@ -195,6 +197,16 @@ export class Scene {
     return c
   }
 
+  find(path: string) { return this.pts.find((p) => p.file?.path === path) }
+  hub(name: string) { return this.pts.find((p) => p.kind === 'hub' && p.name === name) }
+  /** Where a star will be on screen without the shift, for the way there. */
+  spot(p: P, w: number, h: number) {
+    const R = Math.min((w - this.inset) * 0.4, h * 0.42) * this.zoom, [ax, ay, az] = p.at
+    const x = ax * Math.cos(this.yaw) - az * Math.sin(this.yaw), z = ax * Math.sin(this.yaw) + az * Math.cos(this.yaw)
+    const k = 3.4 / (3.4 - (ay * Math.sin(this.pitch) + z * Math.cos(this.pitch)))
+    return [(w - this.inset) / 2 + x * R * k, h / 2 - (ay * Math.cos(this.pitch) - z * Math.sin(this.pitch)) * R * k]
+  }
+
   draw(g: CanvasRenderingContext2D, w: number, h: number, o: { bright: number; size: number; names: boolean }, ease = 0.09) {
     const vw = w - this.inset
     const R = Math.min(vw * 0.4, h * 0.42) * this.zoom
@@ -224,14 +236,30 @@ export class Scene {
       if (!live(p)) continue
       const depth = 0.55 + 0.45 * Math.max(-1, Math.min(1, p.sz))
       const s = p.r * unit * (3.4 / (3.4 - p.sz)) * (p.kind === 'dust' ? 3.2 : 4.6)
-      g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? 0.75 : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1)
+      g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? 0.75 : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1) * (this.glow && !this.glow.has(p.file?.path ?? '') ? 0.45 : 1)
       g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
     }
     g.globalCompositeOperation = 'source-over'
-    if (o.names) this.labels(g, live)
+    if (this.glow) this.rings(g)
+    else if (o.names) this.labels(g, live)
     g.globalAlpha = 1
   }
 
+  private rings(g: CanvasRenderingContext2D) {
+    g.textAlign = 'center'
+    g.globalAlpha = 1
+    for (const p of this.pts) if (p.file && this.glow!.has(p.file.path)) {
+      g.strokeStyle = `hsl(${hue(p.f)} 90% 75%)`
+      g.lineWidth = 1.5
+      g.beginPath()
+      g.arc(p.sx, p.sy, 13, 0, 7)
+      g.stroke()
+      if (this.glow!.size > 6) continue
+      g.fillStyle = '#fff'
+      g.font = '600 13px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
+      g.fillText(p.name.length > 30 ? `${p.name.slice(0, 29)}…` : p.name, p.sx, p.sy + 32)
+    }
+  }
   /** Folder names always win; note names fill the gaps that are left. */
   private labels(g: CanvasRenderingContext2D, live: (p: P) => boolean) {
     const taken: [number, number, number, number][] = []
@@ -286,6 +314,112 @@ export function fitCanvas(c: HTMLCanvasElement) {
   const g = c.getContext('2d')!
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   return { g, w, h }
+}
+
+/** The galaxy behind the start page. It turns slowly, and flies to what someone asked for. */
+export class Sky {
+  readonly scene = new Scene()
+  readonly el = createDiv('brain-sky')
+  private canvas = noSwipe(this.el.createEl('canvas')) as HTMLCanvasElement
+  private raf = 0
+  private shape: Shape | null = null
+  private trip: { p: P | null; zoom: number; x: number; y: number; start: number; ms: number; from: number[]; done: () => void } | null = null
+  /** Stays on the star it flew to until it is sent home. */
+  private held = false
+  private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  constructor(private o: () => UniverseSettings, tap: (f: TFile | null) => void) {
+    const c = this.canvas
+    let from: { id: number; x: number; y: number; moved: number } | null = null
+    c.addEventListener('pointerdown', (e) => { from ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 } })
+    c.addEventListener('pointermove', (e) => {
+      if (from?.id !== e.pointerId) return
+      const dx = e.clientX - from.x
+      from.moved += Math.abs(dx) + Math.abs(e.clientY - from.y)
+      if (!this.held) this.scene.yaw -= dx * 0.006
+      from.x = e.clientX
+      from.y = e.clientY
+    })
+    c.addEventListener('pointercancel', () => { from = null })
+    c.addEventListener('pointerup', (e) => {
+      const was = from
+      if (was?.id !== e.pointerId) return
+      from = null
+      if (was.moved > 8) return
+      if (this.trip) return this.land() // in a hurry
+      const r = c.getBoundingClientRect()
+      tap(this.scene.hit(e.clientX - r.left, e.clientY - r.top, 20)?.file ?? null)
+    })
+  }
+  get flying() { return !!this.trip }
+  show(host: HTMLElement, files: TFile[], pairs: [string, string][]) {
+    const { shape } = this.o()
+    this.scene.build(files, pairs, shape, 1500)
+    if (shape !== this.shape) { this.scene.face(shape); this.shape = shape }
+    host.prepend(this.el)
+    cancelAnimationFrame(this.raf)
+    let last = 0, frame = 0
+    const loop = (t: number) => {
+      this.raf = requestAnimationFrame(loop)
+      const h0 = host.clientHeight
+      // 30 frames per second are plenty while nothing flies.
+      if (!this.el.isShown() || !h0 || (!this.trip && frame++ % 2)) return
+      const dt = Math.min(0.05, (t - last) / 1000)
+      last = t
+      if (this.canvas.clientHeight !== h0) this.canvas.style.height = `${h0}px`
+      if (!this.trip && !this.held && !this.still) this.scene.yaw += dt * 0.05 * this.o().speed
+      const { g, w, h } = fitCanvas(this.canvas)
+      this.move(w, h)
+      this.scene.draw(g, w, h, { ...this.o(), names: false })
+    }
+    this.raf = requestAnimationFrame(loop)
+  }
+  stop() { cancelAnimationFrame(this.raf); this.land() }
+  private move(w: number, h: number) {
+    const s = this.scene, m = this.trip
+    if (!m) return
+    const x = m.ms ? Math.min(1, (performance.now() - m.start) / m.ms) : 1, k = x * x * (3 - 2 * x)
+    s.zoom = m.from[0] * (m.zoom / m.from[0]) ** k
+    if (m.p) {
+      const [sx, sy] = s.spot(m.p, w, h)
+      s.panX = m.from[1] + (w * m.x - m.from[1]) * k - sx
+      s.panY = m.from[2] + (h * m.y - m.from[2]) * k - sy
+    } else { s.panX = m.from[3] * (1 - k); s.panY = m.from[4] * (1 - k) }
+    if (x === 1 && performance.now() - m.start > m.ms + (m.p && m.ms ? 250 : 0)) this.land()
+  }
+  private land() {
+    const m = this.trip
+    this.trip = null
+    m?.done()
+  }
+  private go(p: P | null, zoom: number, x: number, y: number, ms: number) {
+    this.land()
+    const s = this.scene, w = this.canvas.clientWidth, h = this.canvas.clientHeight
+    const [sx, sy] = p ? s.spot(p, w, h) : [0, 0]
+    this.held = !!p
+    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms, from: [s.zoom, sx + s.panX, sy + s.panY, s.panX, s.panY], done } })
+  }
+  /** Flies to a note and lands on it. */
+  async to(f: TFile) {
+    const p = this.scene.find(f.path)
+    if (!p) return
+    this.scene.focus = -1
+    this.scene.glow = new Set([f.path])
+    await this.go(p, 4, 0.5, 0.5, 1300)
+  }
+  /** Turns to a subject, or to several notes that shine. */
+  look(subject: string | null, files: TFile[]) {
+    this.scene.glow = new Set(files.map((f) => f.path))
+    const p = (subject && this.scene.hub(subject)) || (files[0] && this.scene.find(files[0].path))
+    // Beside the answer, or below it where there is no room.
+    const wide = this.canvas.clientWidth > 900
+    if (p) void this.go(p, subject ? 1.9 : 1.4, wide ? 0.75 : 0.5, wide ? 0.5 : 0.75, 1100)
+  }
+  home() {
+    if (!this.held && !this.scene.glow) return
+    this.scene.glow = null
+    void this.go(null, 1, 0.5, 0.5, 900)
+  }
 }
 
 export class UniverseView extends ItemView {

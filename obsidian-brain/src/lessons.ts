@@ -1,6 +1,6 @@
 // Which subject a handwritten note belongs to, and how it is named: "Physik/2026-12-23 Physik Optik.mitschrift".
 import { App, Modal, TFile, TFolder } from 'obsidian'
-import { INK_EXT, cleanName, freePath, iso, parseIso, topFolder } from './data'
+import { INK_EXT, cleanName, filesOf, freePath, iso, parseIso, topFolder } from './data'
 import type BrainPlugin from './main'
 
 /** The start of a lesson that was written down: subject, day of the week, minute of the day. */
@@ -30,7 +30,7 @@ export async function file(app: App, f: TFile, subject: string, topic: string) {
   if (f.path !== `${dir ? `${dir}/` : ''}${name}.${f.extension}`) await app.fileManager.renameFile(f, freePath(app, dir, name, f.extension))
 }
 export const inkFiles = (app: App) =>
-  app.vault.getFiles().filter((f) => f.extension === INK_EXT).sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || b.stat.ctime - a.stat.ctime)
+  filesOf(app).filter((f) => f.extension === INK_EXT).sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || b.stat.ctime - a.stat.ctime)
 
 /** The subject that was written in at this time of the week before comes first, then the ones used last. */
 export function likely(all: string[], log: Lesson[], now = new Date()) {

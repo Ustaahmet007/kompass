@@ -1,5 +1,7 @@
 // The file format of handwritten notes (.mitschrift). JSON, with the points of each stroke packed into a short text.
 
+/** Pages are 1000 units wide. */
+export const W = 1000
 export type Paper = 'liniert' | 'kariert' | 'punkte' | 'leer'
 export interface Stroke {
   t: 'pen' | 'marker'
@@ -10,6 +12,8 @@ export interface Stroke {
   /** The packed points, once known. Finished strokes never change, so each is packed only once. */
   packed?: string
 }
+/** The width follows the pressure, in steps that let neighbours share a path. */
+export const penWidth = (s: Stroke, pressure: number) => Math.max(0.5, Math.round(s.w * (0.4 + pressure) * 4) / 4)
 export interface Page { h: number; bg?: { file: string; page?: number }; s: Stroke[] }
 export interface Doc { v: 1; paper: Paper; dark: boolean; pages: Page[]; text?: string }
 

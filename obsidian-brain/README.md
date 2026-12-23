@@ -41,7 +41,7 @@ So kommen zum Beispiel alle Hefte aus Goodnotes in den Vault, egal wie viele MB 
 
 **Hefte durcheinander?** Claude sortiert sie in der Claude-App, ohne API-Schlüssel und ohne Extrakosten. Dafür den ganzen Ordner in den Vault bewegen, dann im Menü links **Hefte sortieren** → **Kopieren**, die Liste in der Claude-App einfügen und die Antwort zurück ins Brain kopieren. Vor dem Verschieben siehst du, was wohin kommt. Es wird nie eine Datei ersetzt, und das letzte Sortieren lässt sich rückgängig machen. Übrig gebliebene leere Ordner kannst du löschen.
 
-Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, bekommt seine eigene Farbe. Zum Weiterschreiben eine neue Mitschrift anlegen und das Heft über das Blatt mit dem Plus einfügen.
+Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, bekommt seine eigene Farbe. Zum Weiterschreiben das Heft öffnen und oben auf **Darauf schreiben** tippen.
 
 Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Deine Handschrift findet sie mit, ganz ohne Claude: Goodnotes legt den erkannten Text unsichtbar in die PDF. Auch falsch erkannte Buchstaben stören meistens nicht, und die Treffer öffnen gleich die richtige Seite. Skizzen und Formeln findet die Suche kaum, und PDFs ohne erkannten Text nur über den Namen. Claude kann sich alle Seiten ansehen.
 
@@ -55,6 +55,24 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 - Handgeschriebene PDFs schaut sich Claude als Bilder an, höchstens 30 Seiten pro Frage. Mit Opus kostet das ungefähr einen Cent pro Seite.
 - Voreingestellt ist Opus. Anthropic bewahrt Anfragen daran 30 Tage auf. Sonnet kostet die Hälfte, Haiku noch viel weniger.
 
+## Zentrale: sag, was du brauchst
+
+Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stundenplan, und du antwortest in einem Satz. Die Galaxie fliegt dann zum richtigen Stern, und die Datei geht auf. Ein Tipp kürzt den Flug ab. Das geht ohne Claude und kostet nichts.
+
+| Du schreibst | Es passiert |
+|---|---|
+| `Physik von gestern`, `letzte Stunde Mathe` | diese Mitschrift geht auf |
+| `Heft über Pendel` | die beste Fundstelle, in PDFs gleich auf der richtigen Seite |
+| `Physik` | das Neueste aus diesem Fach zur Auswahl |
+| `HÜ Mathe Nr. 5 bis morgen` | wird eingetragen, mit Fach und Datum |
+| `Physik Test` | Lernplan, Unterlagen und Lernkarten für den Test |
+
+Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
+
+## Lernen
+
+Unter **Lernen** auf einen Test tippen. Brain teilt deine Unterlagen auf die Tage bis zum Test auf. **Lernkarten** macht Claude in der Claude-App: Auftrag kopieren, dort einfügen, Antwort zurückkopieren. Das braucht keinen API-Schlüssel. Mitschriften aus Brain hängst du dort als PDF an.
+
 ## Mitschreiben
 
 **Mitschreiben** fragt nur nach dem Fach und legt die Mitschrift mit Datum in dessen Ordner. Das Fach, das du sonst um diese Zeit hattest, steht oben. Mit einem **Stundenplan** in den Einstellungen (eine Stunde pro Zeile, etwa `Mo 08:00-08:50 Mathe`) fragt es während der Stunde gar nicht mehr. Gibt es heute schon eine, geht es dort weiter. Das **Thema** über der Seite ist freiwillig und wird Teil des Namens.
@@ -62,8 +80,11 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 **Mitschriften** zeigt alles nach Fach und Datum mit Vorschau. Die Suche findet eigene Mitschriften über Fach, Thema und Datum, Goodnotes-Hefte auch über ihren Inhalt.
 
 - Der Stift schreibt, ein Finger scrollt, zwei Finger zoomen. Ohne Stift: oben auf die Hand tippen, dann schreibt der Finger.
+- **Lasso:** etwas einkreisen, dann verschieben, am blauen Punkt größer ziehen, kopieren oder löschen. Ein Tipp nimmt einen einzelnen Strich. Kopiertes lässt sich auch in eine andere Mitschrift einfügen.
+- **Darauf schreiben** steht oben bei jeder PDF und in den Mitschriften. Die PDF selbst bleibt, wie sie ist.
+- Die Liste mit dem Plus trägt eine Hausübung oder einen Test für dieses Fach ein.
 - Über das Blatt mit dem Plus kommen Fotos, Kamerabilder und PDFs hinein, auf denen du weiterschreiben kannst.
-- Unter den drei Punkten: Papier, dunkles Papier, Seite löschen und „In Text umwandeln (Claude)". Erst danach findet die Recherche deine Handschrift.
+- Unter den drei Punkten: als PDF teilen, Papier, dunkles Papier, Seite löschen und „In Text umwandeln (Claude)". Erst danach findet die Recherche deine Handschrift.
 
 ## So schreibst du Dinge auf
 
@@ -75,7 +96,11 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 | Lernkarte | `Was ist die Periodendauer? :: Zeit für eine Schwingung` |
 | Verbindung | `[[Name der Notiz]]` |
 
-Aufgaben und Tests kannst du auch im Raum „Aufgaben" eintippen, Lernkarten kann Claude für dich schreiben.
+Aufgaben und Tests kannst du auch im Raum „Aufgaben" eintippen, zum Beispiel „Physik Test am Freitag".
+
+## Sichern
+
+Unter **Mehr → Alles sichern** packt Brain alles in eine ZIP, Mitschriften zusätzlich als PDF. Sie liegt danach im Ordner `Brain-Export`. Leg sie noch woanders ab, zum Beispiel in iCloud Drive.
 
 ## Entwickeln
 
@@ -84,7 +109,7 @@ npm install
 npm run build        # erzeugt main.js und styles.css
 npm run pack         # dazu Brain.zip und die Update-Datei in dist
 npm test             # testet im echten Obsidian, Bilder in test/out
-node test/run.cjs stift   # nur ein Teil: raeume, paket, sortieren, universum, stift oder claude
+node test/run.cjs stift   # nur ein Teil, die Namen stehen in run.cjs
 ```
 
 Die Tests laufen unter Linux mit `xvfb` und Playwright. Beim ersten Mal laden sie Obsidian von GitHub und starten es in seiner mobilen Ansicht mit einem leeren Wegwerf-Vault. Claude wird dabei durch einen lokalen Server ersetzt.

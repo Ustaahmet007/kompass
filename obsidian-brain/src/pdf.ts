@@ -1,4 +1,5 @@
 import { App, TFile, loadPdfJs } from 'obsidian'
+import { filesOf } from './data'
 
 const MAX_SIZE = 100 * 1024 * 1024
 
@@ -89,7 +90,7 @@ export class PdfIndex {
   }
   /** PDFs the last search could only judge by their name: handwriting, scans, and files that can't be read. */
   scans(): { file: TFile; pages?: number }[] {
-    return this.app.vault.getFiles().filter((f) => f.extension === 'pdf' && (!this.map[f.path] || isScan(this.map[f.path])))
+    return filesOf(this.app).filter((f) => f.extension === 'pdf' && (!this.map[f.path] || isScan(this.map[f.path])))
       .map((file) => ({ file, pages: this.map[file.path]?.pages }))
   }
   private async load() {

@@ -1,5 +1,5 @@
 import { App, TFile } from 'obsidian'
-import { INK_EXT } from './data'
+import { INK_EXT, filesOf } from './data'
 import { PdfIndex } from './pdf'
 
 /** `pages` are the pages of a PDF on which it was found, `page` is the best of them. */
@@ -63,7 +63,7 @@ export async function search(app: App, query: string, pdf: PdfIndex, onRead?: (n
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const hits: Hit[] = []
-  const files = app.vault.getFiles()
+  const files = filesOf(app)
   const pdfs = files.filter((f) => f.extension === 'pdf')
   for (const file of files) {
     signal?.throwIfAborted()

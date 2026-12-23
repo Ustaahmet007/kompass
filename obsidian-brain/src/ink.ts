@@ -1,15 +1,16 @@
 import { App, FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { INK_EXT, chooseFile, ensureFolder, freePath, hash, iso, noSwipe } from './data'
+import { INK_EXT, chooseFile, ensureFolder, filesOf, freePath, hash, iso, noSwipe, sourceOf } from './data'
 import { ClaudeError, transcribe } from './claude'
 import { openPdf, pdfPage, pdfPart } from './pdf'
-import { dayOf, file as fileNote, nameFor, subjectOf, topicOf } from './lessons'
-import { Doc, Page, Paper, Stroke, read, write } from './strokes'
+import { PdfModal } from './export'
+import { TaskModal } from './form'
+import { dayOf, file as fileNote, inkFiles, nameFor, subjectOf, topicOf } from './lessons'
+import { Doc, Page, Paper, Stroke, W, penWidth, read, write } from './strokes'
 import type BrainPlugin from './main'
 
 export const VIEW_INK = 'brain-ink'
 
-/** Pages are 1000 units wide; an A4 page is 1414 high. */
-const W = 1000
+/** The height of an A4 page. */
 const A4 = 1414
 const COLORS = ['#1b2430', '#1f6feb', '#d92d20', '#12925a', '#b4540a', '#8b3fd9']
 const MARKERS = ['#ffd60a', '#5df2a0', '#ff8fc7', '#6fd3ff']
@@ -57,7 +58,7 @@ function segments(g: CanvasRenderingContext2D, s: Stroke, from: number) {
   let width = 0
   for (let i = from; i < p.length; i += 3) {
     const [x0, y0, x1, y1] = [p[i - 3], p[i - 2], p[i], p[i + 1]]
-    const w = s.t === 'marker' ? s.w : Math.max(0.5, Math.round(s.w * (0.4 + (p[i - 1] + p[i + 2]) / 2) * 4) / 4)
+    const w = s.t === 'marker' ? s.w : penWidth(s, (p[i - 1] + p[i + 2]) / 2)
     if (w !== width) {
       if (width) g.stroke()
       g.lineWidth = width = w
@@ -99,8 +100,39 @@ const hits = (s: Stroke, x: number, y: number, r: number) => {
   return false
 }
 
+/** Whether a stroke lies in the loop: most of its points have to. */
+function inside(s: Stroke, loop: number[][]) {
+  let n = 0
+  for (let i = 0; i < s.p.length; i += 3) {
+    const [x, y] = [s.p[i], s.p[i + 1]]
+    let odd = false
+    for (let a = 0, b = loop.length - 1; a < loop.length; b = a++) {
+      const [ax, ay] = loop[a], [bx, by] = loop[b]
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd
+    }
+    if (odd) n++
+  }
+  return n * 3 > s.p.length * 0.6
+}
+interface Box { x: number; y: number; x2: number; y2: number }
+function boxOf(list: Stroke[]): Box {
+  const b = { x: Infinity, y: Infinity, x2: -Infinity, y2: -Infinity }
+  for (const s of list) for (let i = 0; i < s.p.length; i += 3) {
+    b.x = Math.min(b.x, s.p[i]); b.x2 = Math.max(b.x2, s.p[i])
+    b.y = Math.min(b.y, s.p[i + 1]); b.y2 = Math.max(b.y2, s.p[i + 1])
+  }
+  return b
+}
+/** Moves by dx and dy after growing k times around x and y. Strokes never change, so these are new ones. */
+const shifted = (list: Stroke[], dx: number, dy: number, k = 1, x = 0, y = 0) =>
+  list.map((s): Stroke => ({ t: s.t, c: s.c, w: s.w * k, p: s.p.map((v, i) => (i % 3 === 2 ? v : Math.round((i % 3 ? y + (v - y) * k + dy : x + (v - x) * k + dx) * 10) / 10)) }))
+/** What was copied with the lasso. It can go into any note. */
+let clip: Stroke[] = []
+
 /** How far around its tip the eraser reaches, in page units. */
 const RUB = 14
+/** The space between the lasso's frame and the strokes in it. */
+const PAD = 12
 
 /** A part of a page: k pixels per unit, starting at x and y. */
 interface Part { k: number; x: number; y: number; w: number; h: number }
@@ -136,7 +168,9 @@ interface Step { undo: () => void; redo: () => void }
 export class InkView extends TextFileView {
   private doc: Doc | null = null
   private broken = false
-  private tool: 'pen' | 'marker' | 'eraser' = 'pen'
+  private tool: 'pen' | 'marker' | 'eraser' | 'lasso' = 'pen'
+  /** What the lasso has caught, and its frame on the page. */
+  private sel: { page: Page; list: Stroke[]; el: HTMLElement } | null = null
   private color = COLORS[0]
   private marker = MARKERS[0]
   private width = 4
@@ -250,6 +284,7 @@ export class InkView extends TextFileView {
     this.abort = null
     this.finish = null
     this.writing = null
+    this.sel = null
     this.mine.clear()
   }
   /** iPadOS gives canvas memory back late unless the canvas is shrunk first. */
@@ -264,6 +299,7 @@ export class InkView extends TextFileView {
   // ---------- pages ----------
   private layout() {
     const doc = this.doc!
+    this.sel = null
     this.io?.disconnect()
     this.shown.clear()
     this.sharp.clear()
@@ -436,19 +472,11 @@ export class InkView extends TextFileView {
     for (const [from, to] of list) for (const p of this.doc?.pages ?? []) if (p.bg?.file === from) { p.bg.file = to; hit = true }
     if (hit) this.requestSave()
   }
-  /** If the file is gone, it was probably moved in the Files app. Then the only one with the same name is the right one. */
-  private source(path: string) {
-    const f = this.app.vault.getAbstractFileByPath(path)
-    if (f instanceof TFile) return f
-    const same = this.app.vault.getFiles().filter((x) => x.name === path.split('/').pop())
-    if (same.length !== 1) throw new Error('fehlt')
-    return same[0]
-  }
   private pdf(path: string) {
     let p = this.pdfs.get(path)
     if (!p) {
       p = (async () => {
-        return openPdf(this.app, this.source(path))
+        return openPdf(this.app, sourceOf(this.app, path))
       })()
       this.pdfs.set(path, p)
     }
@@ -469,7 +497,7 @@ export class InkView extends TextFileView {
     let img = this.images.get(bg.file)
     if (!img) {
       const el = new Image()
-      el.src = this.app.vault.getResourcePath(this.source(bg.file))
+      el.src = this.app.vault.getResourcePath(sourceOf(this.app, bg.file))
       img = el.decode().then(() => el)
       this.images.set(bg.file, img)
     }
@@ -487,6 +515,8 @@ export class InkView extends TextFileView {
     let frame = 0
     let rect: DOMRect
     let from: number[] | null = null
+    /** Set while the lasso draws, moves or resizes. */
+    let grab: { move: (x: number, y: number) => void; end: (keep: boolean) => void } | null = null
     const ring = createDiv('brain-ink-rub')
     ring.style.width = `${(RUB * 2 * 100) / W}%`
     const over = live.getContext('2d')!
@@ -511,10 +541,56 @@ export class InkView extends TextFileView {
       if (next.length === page.s.length) return
       page.s = next
       erased = true
+      repaint()
+    }
+    const repaint = () => {
       frame ||= requestAnimationFrame(() => {
         frame = 0
         void this.paint(this.els.indexOf(el))
       })
+    }
+    /** Inside the frame the lasso moves what it holds, at its corner it resizes, anywhere else it starts a new loop. */
+    const lasso = (x: number, y: number): typeof grab => {
+      const held = this.sel?.page === page ? this.sel.list : [], near = 26 * Math.min(1, 700 / rect.width)
+      const b = boxOf(held)
+      if (held.length) {
+        const rest = before.filter((s) => !held.includes(s)), corner = Math.hypot(x - b.x2 - PAD, y - b.y2 - PAD) < near
+        if (corner || (x > b.x - near && x < b.x2 + near && y > b.y - near && y < b.y2 + near)) {
+          const size = Math.max(1, Math.hypot(b.x2 - b.x, b.y2 - b.y))
+          return {
+            move: (nx, ny) => {
+              if (page.s === before && Math.hypot(nx - x, ny - y) < 3) return
+              // How far along the diagonal the corner was pulled.
+              const k = corner ? Math.max(0.2, Math.min(6, 1 + ((nx - x) * (b.x2 - b.x) + (ny - y) * (b.y2 - b.y)) / (size * size))) : 1
+              const now = shifted(held, corner ? 0 : nx - x, corner ? 0 : ny - y, k, b.x, b.y)
+              page.s = [...rest, ...now]
+              this.select(page, now, false)
+              repaint()
+            },
+            end: (keep) => { if (!keep) this.select(page, held) },
+          }
+        }
+      }
+      this.select(page, [])
+      const loop = [[x, y]]
+      const svg = el.createSvg('svg', { cls: 'brain-ink-loop', attr: { viewBox: `0 0 ${W} ${page.h}` } })
+      const line = svg.createSvg('polyline')
+      return {
+        move: (nx, ny) => {
+          const l = loop[loop.length - 1]
+          if (Math.hypot(nx - l[0], ny - l[1]) < 3) return
+          loop.push([nx, ny])
+          line.setAttribute('points', loop.map((p) => p.map(Math.round).join()).join(' '))
+        },
+        end: (keep) => {
+          svg.remove()
+          if (!keep) return
+          const span = Math.max(...loop.map((p) => Math.hypot(p[0] - x, p[1] - y)))
+          // A tap takes the stroke under it.
+          const got = span < 12 ? page.s.filter((s) => hits(s, x, y, RUB)).slice(-1) : page.s.filter((s) => inside(s, loop))
+          this.select(page, got)
+        },
+      }
     }
     const add = (e: PointerEvent) => {
       const s = stroke!
@@ -533,12 +609,16 @@ export class InkView extends TextFileView {
       from = null
       ring.remove()
       this.writing = null
+      const held = grab
+      grab = null
+      if (held && !keep) { page.s = before; repaint() }
       if (stroke && keep && stroke.p.length) page.s = [...before, stroke]
       if (page.s !== before) {
         const [old, now] = [before, page.s]
         const use = (list: Stroke[]) => { page.s = list; void this.paint(this.doc!.pages.indexOf(page)) }
         this.did({ undo: () => use(old), redo: () => use(now) })
       }
+      held?.end(keep)
       // The page always shows what is in memory. The marker's canvas is cleared only after that.
       if (stroke) void this.paint(this.els.indexOf(el)).then(() => { if (!this.writing) over.clearRect(0, 0, W, page.h) })
       stroke = null
@@ -568,6 +648,12 @@ export class InkView extends TextFileView {
       rect = el.getBoundingClientRect()
       before = page.s
       if (this.tool === 'eraser' || e.buttons & 32) return erase(e)
+      if (this.tool === 'lasso') {
+        const [x, y] = pos(e)
+        grab = lasso(x, y)
+        if (e.pointerType === 'touch') this.abort = () => end(false)
+        return
+      }
       const marker = this.tool === 'marker'
       stroke = { t: marker ? 'marker' : 'pen', c: marker ? this.marker : this.color, w: marker ? 26 : this.width, p: [] }
       this.writing = { page, s: stroke }
@@ -599,11 +685,59 @@ export class InkView extends TextFileView {
       if (e.pointerType === 'pen') this.lastPen = performance.now()
       rect = el.getBoundingClientRect() // the page may have scrolled under the pencil
       const list = e.getCoalescedEvents?.() ?? []
-      for (const x of list.length ? list : [e]) if (stroke) add(x); else erase(x)
+      for (const x of list.length ? list : [e]) if (stroke) add(x); else if (grab) { const [a, b] = pos(x); grab.move(a, b) } else erase(x)
     })
     el.addEventListener('pointerup', (e) => { if (e.pointerId === id) end(true) })
     // The system took over, for example with a gesture: keep what the pencil wrote, drop finger dabs.
     el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) end(erased || e.pointerType === 'pen') })
+  }
+
+  /** Puts the frame around what the lasso holds, or takes it away. */
+  private select(page: Page, list: Stroke[], bar = true) {
+    this.sel?.el.remove()
+    this.sel = null
+    const el = this.els[this.doc?.pages.indexOf(page) ?? -1]
+    if (list.length && el) {
+      const b = boxOf(list), f = el.createDiv('brain-ink-frame')
+      f.style.left = `${((b.x - PAD) / W) * 100}%`
+      f.style.top = `${((b.y - PAD) / page.h) * 100}%`
+      f.style.width = `${((b.x2 - b.x + PAD * 2) / W) * 100}%`
+      f.style.height = `${((b.y2 - b.y + PAD * 2) / page.h) * 100}%`
+      f.createDiv()
+      this.sel = { page, list, el: f }
+    }
+    if (bar) this.renderBar()
+  }
+  /** Changes a page in one step that can be undone. */
+  private change(page: Page, now: Stroke[]) {
+    const old = page.s
+    const use = (list: Stroke[]) => { page.s = list; void this.paint(this.doc!.pages.indexOf(page)) }
+    use(now)
+    this.did({ undo: () => use(old), redo: () => use(now) })
+  }
+  private cut(keep: boolean) {
+    const s = this.sel
+    if (!s) return
+    if (keep) clip = s.list
+    this.select(s.page, [], false)
+    this.change(s.page, s.page.s.filter((x) => !s.list.includes(x)))
+  }
+  /** Lands in the middle of what is on screen, ready to be moved. */
+  private paste() {
+    const page = this.doc?.pages[this.current()], el = this.els[this.current()]
+    if (!page || !clip.length) return
+    const r = el.getBoundingClientRect(), v = this.scroller.getBoundingClientRect(), b = boxOf(clip)
+    const mid = (from: number, to: number, start: number, size: number, all: number, half: number) => Math.max(half + PAD, Math.min(all - half - PAD, (((from + to) / 2 - start) / size) * all))
+    const x = mid(Math.max(v.left, r.left), Math.min(v.right, r.right), r.left, r.width, W, (b.x2 - b.x) / 2)
+    const y = mid(Math.max(v.top, r.top), Math.min(v.bottom, r.bottom), r.top, r.height, page.h, (b.y2 - b.y) / 2)
+    const now = shifted(clip, x - (b.x + b.x2) / 2, y - (b.y + b.y2) / 2)
+    this.change(page, [...page.s, ...now])
+    this.select(page, now)
+  }
+  /** Scrolls to the page that shows page n of the PDF. */
+  goTo(n: number) {
+    const i = this.doc?.pages.findIndex((p) => p.bg?.page === n) ?? -1
+    this.els[i]?.scrollIntoView({ block: 'start' })
   }
 
   /** The pencil writes, one finger scrolls, two fingers scroll and zoom. */
@@ -670,6 +804,7 @@ export class InkView extends TextFileView {
   private step(from: 'undoStack' | 'redoStack', to: 'undoStack' | 'redoStack', way: keyof Step) {
     const s = this[from].pop()
     if (!s) return
+    if (this.sel) this.select(this.sel.page, [], false)
     s[way]()
     this[to].push(s)
     this.changed()
@@ -691,14 +826,29 @@ export class InkView extends TextFileView {
       this.finish?.() // the iPad may not have reported that the last stroke ended
       if (this.tool === t) return
       this.tool = t
+      if (this.sel) this.select(this.sel.page, [], false)
       this.renderBar()
     }
     // Tools react to the first touch: a pencil that slips a little is no click for the iPad.
     btn('pencil', 'Stift', this.tool === 'pen', pick('pen')).onpointerdown = pick('pen')
     btn('highlighter', 'Textmarker', this.tool === 'marker', pick('marker')).onpointerdown = pick('marker')
     btn('eraser', 'Radierer', this.tool === 'eraser', pick('eraser')).onpointerdown = pick('eraser')
+    btn('lasso', 'Lasso', this.tool === 'lasso', pick('lasso')).onpointerdown = pick('lasso')
     b.createDiv('brain-sep')
-    if (this.tool !== 'eraser') {
+    if (this.tool === 'lasso') {
+      const act = (icon: string, text: string, off: boolean, fn: () => void) => {
+        const x = b.createEl('button', { cls: 'brain-act' })
+        setIcon(x.createSpan(), icon)
+        x.createSpan({ text })
+        x.disabled = off
+        x.onclick = fn
+      }
+      act('copy', 'Kopieren', !this.sel, () => { clip = this.sel!.list; this.renderBar() })
+      act('scissors', 'Ausschneiden', !this.sel, () => this.cut(true))
+      act('clipboard-paste', 'Einfügen', !clip.length, () => this.paste())
+      act('trash', 'Löschen', !this.sel, () => this.cut(false))
+      b.createDiv('brain-sep')
+    } else if (this.tool !== 'eraser') {
       const marker = this.tool === 'marker'
       for (const c of marker ? MARKERS : COLORS) {
         const s = b.createEl('button', { cls: `brain-swatch${c === (marker ? this.marker : this.color) ? ' on' : ''}`, attr: { 'aria-label': 'Farbe' } })
@@ -715,6 +865,7 @@ export class InkView extends TextFileView {
     btn('undo-2', 'Rückgängig', false, () => this.undo(), !this.undoStack.length)
     btn('redo-2', 'Wiederholen', false, () => this.redo(), !this.redoStack.length)
     b.createDiv('brain-grow')
+    btn('list-plus', 'Hausübung oder Test eintragen', false, () => new TaskModal(this.app, this.plugin, this.file ? subjectOf(this.file) : '').open())
     btn('hand', 'Mit dem Finger schreiben', this.finger, () => {
       this.finger = !this.finger
       this.app.saveLocalStorage('brain-finger', this.finger ? '1' : null)
@@ -733,6 +884,8 @@ export class InkView extends TextFileView {
     const doc = this.doc
     if (!doc) return
     const m = new Menu()
+    m.addItem((i) => i.setTitle('Als PDF teilen').setIcon('share').onClick(async () => { const { file } = this; if (file) { await this.save(); new PdfModal(this.plugin, [file]).open() } }))
+    m.addSeparator()
     for (const p of ['liniert', 'kariert', 'punkte', 'leer'] as Paper[])
       m.addItem((i) => i.setTitle(`Papier: ${p}`).setChecked(doc.paper === p).onClick(() => { doc.paper = p; this.changed(); this.onResize() }))
     m.addItem((i) => i.setTitle('Dunkles Papier').setChecked(doc.dark).onClick(() => { doc.dark = !doc.dark; this.changed(); this.onResize() }))
@@ -755,7 +908,7 @@ export class InkView extends TextFileView {
     })
   }
   private pickFile() {
-    const files = this.app.vault.getFiles().filter((f) => /^(pdf|png|jpe?g|webp|gif|heic|heif)$/i.test(f.extension)).sort((a, b) => b.stat.mtime - a.stat.mtime)
+    const files = filesOf(this.app).filter((f) => /^(pdf|png|jpe?g|webp|gif|heic|heif)$/i.test(f.extension)).sort((a, b) => b.stat.mtime - a.stat.mtime)
     if (!files.length) return void new Notice('Im Vault ist noch kein PDF oder Bild.')
     new FilePicker(this.app, files, (f) => void this.insert(f)).open()
   }
@@ -763,13 +916,7 @@ export class InkView extends TextFileView {
     if (!this.doc) return
     try {
       if (f.extension.toLowerCase() === 'pdf') {
-        const pdf = await this.pdf(f.path)
-        const pages: Page[] = []
-        for (let n = 1; n <= pdf.numPages; n++) {
-          const v = (await pdf.getPage(n)).getViewport({ scale: 1 })
-          pages.push({ h: Math.round((v.height / v.width) * W), bg: { file: f.path, page: n }, s: [] })
-        }
-        this.addPages(pages)
+        this.addPages(await pagesOf(await this.pdf(f.path), f.path))
       } else {
         const img = await this.background({ file: f.path }, W)
         this.addPages([{ h: Math.round((img.height / img.width) * W), bg: { file: f.path }, s: [] }])
@@ -822,6 +969,42 @@ class FilePicker extends FuzzySuggestModal<TFile> {
   getItems() { return this.files }
   getItemText(f: TFile) { return f.path }
   onChooseItem(f: TFile) { this.cb(f) }
+}
+
+async function pagesOf(pdf: any, file: string) {
+  const pages: Page[] = []
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const v = (await pdf.getPage(n)).getViewport({ scale: 1 })
+    pages.push({ h: Math.round((v.height / v.width) * W), bg: { file, page: n }, s: [] })
+  }
+  return pages
+}
+/** Opens the note on top of a PDF, at the page that was being read. The PDF itself never changes. */
+export async function writeOn(plugin: BrainPlugin, pdf: TFile, page = 1) {
+  const { app } = plugin
+  let note: TFile | undefined
+  for (const f of inkFiles(app)) {
+    const data = await app.vault.cachedRead(f)
+    if (!data.includes(`"file":${JSON.stringify(pdf.path)}`)) continue
+    try {
+      const bg = (JSON.parse(data) as Doc).pages[0]?.bg
+      if (bg?.file === pdf.path && bg.page === 1) { note = f; break }
+    } catch { /* damaged, so not this one */ }
+  }
+  if (!note) {
+    try {
+      const doc = await openPdf(app, pdf)
+      const pages = await pagesOf(doc, pdf.path).finally(() => doc.destroy())
+      const subject = subjectOf(pdf), dir = pdf.parent && pdf.parent.path !== '/' ? pdf.parent.path : ''
+      const topic = pdf.basename.startsWith(`${subject} `) ? pdf.basename.slice(subject.length + 1) : pdf.basename
+      note = await app.vault.create(freePath(app, dir, nameFor(iso(), subject, topic), INK_EXT), write({ ...emptyDoc(), pages }))
+    } catch {
+      return void new Notice('Diese PDF konnte nicht geöffnet werden.')
+    }
+  }
+  await plugin.openFile(note)
+  const view = app.workspace.getLeavesOfType(VIEW_INK).map((l) => l.view).find((v) => v instanceof InkView && v.file === note) as InkView | undefined
+  if (view && page > 1) window.setTimeout(() => view.goTo(page), 100)
 }
 
 /** `join`: go on in the note of today if this subject already has one. Returns the note if it is new. */

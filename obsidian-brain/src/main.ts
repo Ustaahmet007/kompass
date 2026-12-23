@@ -1,9 +1,11 @@
 import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { INK_EXT, chooseFile, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
-import { InkView, VIEW_INK, newInk } from './ink'
+import { BackupModal, PdfModal } from './export'
+import { TaskModal } from './form'
+import { InkView, VIEW_INK, newInk, writeOn } from './ink'
 import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, topicOf } from './lessons'
-import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
+import { MAIN, ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
 import { SortModal } from './sort'
 import { SHAPES, UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
@@ -27,11 +29,15 @@ interface Settings {
   lessons: Lesson[]
   /** The timetable, one lesson per line. */
   plan: string
+  /** For each test the notes that don't belong to it. */
+  exams: Record<string, string[]>
+  /** The day of the last backup. */
+  backup: string
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '',
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', exams: {}, backup: '',
 })
 
 /** pack.mjs can put a timetable here, in a file for one person only. */
@@ -71,10 +77,32 @@ export default class BrainPlugin extends Plugin {
     this.addCommand({ id: 'tagebuch', name: 'Tagebuch von heute', icon: 'notebook-pen', callback: () => this.diary() })
     this.addCommand({ id: 'faecher', name: 'Fächer anlegen', icon: 'folder-plus', callback: () => this.setup() })
     this.addCommand({ id: 'sortieren', name: 'Hefte sortieren', icon: 'folder-input', callback: () => this.sort() })
+    this.addCommand({ id: 'eintragen', name: 'Hausübung oder Test eintragen', icon: 'list-plus', callback: () => new TaskModal(this.app, this, '').open() })
+    this.addCommand({ id: 'sichern', name: 'Alles sichern', icon: 'archive', callback: () => this.backup() })
     this.addSettingTab(new BrainSettings(this))
     this.registerEvent(this.app.workspace.on('file-menu', (m, f) => {
       if (!(f instanceof TFile)) m.addItem((i) => i.setTitle('Neue Mitschrift').setIcon('pencil').onClick(() => newInk(this, f.path)))
+      else if (f.extension === 'pdf') m.addItem((i) => i.setTitle('Darauf schreiben').setIcon('pencil').onClick(() => writeOn(this, f)))
+      else if (f.extension === INK_EXT) m.addItem((i) => i.setTitle('Als PDF teilen').setIcon('share').onClick(() => new PdfModal(this, [f]).open()))
     }))
+    // Obsidian only shows PDFs. This button at the top puts them under the pen.
+    const pens = new Map<ItemView, HTMLElement>()
+    const equip = () => {
+      for (const { view } of this.app.workspace.getLeavesOfType('pdf')) {
+        if (!(view instanceof ItemView) || pens.has(view)) continue
+        const b = view.addAction('pencil', 'Darauf schreiben', () => {
+          const v = view as ItemView & { file?: TFile | null; viewer?: { child?: { pdfViewer?: { pdfViewer?: { currentPageNumber?: number } } } } }
+          if (v.file) void writeOn(this, v.file, v.viewer?.child?.pdfViewer?.pdfViewer?.currentPageNumber)
+        })
+        b.addClass('brain-write')
+        b.createSpan({ text: 'Darauf schreiben' })
+        pens.set(view, b)
+      }
+    }
+    this.registerEvent(this.app.workspace.on('layout-change', equip))
+    this.registerEvent(this.app.workspace.on('active-leaf-change', equip))
+    this.app.workspace.onLayoutReady(equip)
+    this.register(() => pens.forEach((b) => b.remove()))
     this.registerEvent(this.app.vault.on('rename', (f, old) => {
       if (!(f instanceof TFile) || f.extension === 'md' || f.extension === INK_EXT) return
       this.pdf.moved(old, f.path)
@@ -219,6 +247,25 @@ export default class BrainPlugin extends Plugin {
   }
   setup() { new SetupModal(this).open() }
   sort() { new SortModal(this).open() }
+  backup() { new BackupModal(this).open() }
+  async focus(min: number) {
+    const f = this.settings.focus
+    f.end = Date.now() + min * 60_000
+    f.min = min
+    await this.saveSettings()
+    await this.show('fokus')
+  }
+  /** What isn't needed every day. */
+  more(): [string, string, () => unknown][] {
+    return [
+      ['orbit', 'Universum 3D', () => this.universe()],
+      ...(Object.keys(ROOMS) as Room[]).filter((r) => !MAIN.includes(r)).map((r): [string, string, () => unknown] => [ROOMS[r][1], ROOMS[r][0], () => this.show(r)]),
+      ['notebook-pen', 'Tagebuch', () => this.diary()],
+      ['folder-input', 'Hefte sortieren', () => this.sort()],
+      ['folder-plus', 'Fächer anlegen', () => this.setup()],
+      ['archive', 'Alles sichern', () => this.backup()],
+    ]
+  }
 }
 
 class SideView extends ItemView {
@@ -239,15 +286,12 @@ class SideView extends ItemView {
         p.closeSide()
       }
     }
-    el.createDiv({ cls: 'brain-label', text: 'Räume' })
-    for (const r of Object.keys(ROOMS) as Room[]) if (r !== 'mitschriften') item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
-    el.createDiv({ cls: 'brain-label', text: 'Werkzeuge' })
     item('pencil', 'Mitschreiben', () => p.ink())
-    item(ROOMS.mitschriften[1], ROOMS.mitschriften[0], () => p.show('mitschriften'))
-    item('orbit', 'Universum 3D', () => p.universe())
-    item('notebook-pen', 'Tagebuch', () => p.diary())
-    item('folder-input', 'Hefte sortieren', () => p.sort())
-    item('folder-plus', 'Fächer anlegen', () => p.setup())
+    item('list-plus', 'Hausübung eintragen', () => new TaskModal(p.app, p, '').open())
+    el.createDiv({ cls: 'brain-label', text: 'Räume' })
+    for (const r of MAIN) item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
+    el.createDiv({ cls: 'brain-label', text: 'Mehr' })
+    for (const [icon, text, fn] of p.more()) item(icon, text, fn)
   }
 }
 

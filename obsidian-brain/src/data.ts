@@ -15,9 +15,20 @@ export const daysUntil = (s: string) => Math.round((parseIso(s).getTime() - pars
 export const relDays = (n: number) =>
   n === 0 ? 'heute' : n === 1 ? 'morgen' : n === -1 ? 'gestern' : n > 0 ? `in ${n} Tagen` : `vor ${-n} Tagen`
 
+/** Copies made for others land here. They are no notes of their own. */
+export const EXPORT = 'Brain-Export'
+export const filesOf = (app: App) => app.vault.getFiles().filter((f) => !f.path.startsWith(`${EXPORT}/`))
+/** The file behind a page. If it is gone, it was probably moved in the Files app. Then the only one with the same name is the right one. */
+export function sourceOf(app: App, path: string) {
+  const f = app.vault.getAbstractFileByPath(path)
+  if (f instanceof TFile) return f
+  const same = filesOf(app).filter((x) => x.name === path.split('/').pop())
+  if (same.length !== 1) throw new Error('fehlt')
+  return same[0]
+}
 /** PDFs count as well: notebooks from other handwriting apps arrive as PDF. */
 export const isNote = (f: TFile) => ['md', INK_EXT, 'pdf'].includes(f.extension)
-export const notesOf = (app: App) => app.vault.getFiles().filter(isNote)
+export const notesOf = (app: App) => filesOf(app).filter(isNote)
 export const topFolder = (f: TFile) => (f.path.includes('/') ? f.path.split('/')[0] : 'Lose Notizen')
 
 /** Opens the system's own picker, which on the iPad offers photos, camera and files. */
@@ -33,6 +44,7 @@ export function chooseFile(el: HTMLElement, accept: string, done: (f: File) => v
   input.click()
 }
 
+const TASKS = 'Aufgaben.md'
 export interface Task {
   file: TFile
   line: number
@@ -46,11 +58,15 @@ const DUE = /(?:📅|⏳|@|due::)\s*(\d{4}-\d{2}-\d{2})/u
 export async function openTasks(app: App): Promise<Task[]> {
   const out: Task[] = []
   for (const file of app.vault.getMarkdownFiles()) {
-    const items = app.metadataCache.getFileCache(file)?.listItems?.filter((l) => l.task === ' ')
-    if (!items?.length) continue
-    const lines = (await app.vault.cachedRead(file)).split('\n')
-    for (const it of items) {
-      const line = it.position.start.line
+    // Obsidian looks into a changed note a few seconds later. What was just typed in should be there at once.
+    const own = file.path === TASKS || Date.now() - file.stat.mtime < 15_000
+    const items = own ? [] : app.metadataCache.getFileCache(file)?.listItems?.filter((l) => l.task === ' ') ?? []
+    if (!own && !items.length) continue
+    const lines = (await (own ? app.vault.read(file) : app.vault.cachedRead(file))).split('\n')
+    let code = false
+    for (const line of own ? lines.keys() : items.map((it) => it.position.start.line)) {
+      if (own && /^\s*(```|~~~)/.test(lines[line])) code = !code
+      if (code) continue
       const m = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.*)$/.exec(lines[line] ?? '')
       if (!m || !m[1].trim()) continue
       const tags = m[1].match(/#[\p{L}\d_/-]+/gu) ?? []
@@ -91,7 +107,7 @@ export async function appendTo(app: App, path: string, line: string, heading = '
   await app.vault.create(path, `${heading}${line}\n`)
 }
 export const addTask = (app: App, text: string, due?: string | null) =>
-  appendTo(app, 'Aufgaben.md', `- [ ] ${text.replace(/\s*\n\s*/g, ' ')}${due ? ` 📅 ${due}` : ''}`, '# Aufgaben\n\n')
+  appendTo(app, TASKS, `- [ ] ${text.replace(/\s*\n\s*/g, ' ')}${due ? ` 📅 ${due}` : ''}`, '# Aufgaben\n\n')
 
 export async function ensureFolder(app: App, path: string) {
   let cur = ''
