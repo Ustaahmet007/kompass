@@ -250,6 +250,43 @@ const parts = {
     for (const y of ys) assert(!(await seen(y)), `Strich bei ${y} ist noch zu sehen`)
     assert.equal(await pg.locator('.brain-ink-rub').count(), 0)
     ok('der Radierer radiert immer, nach Stift und Textmarker')
+
+    // A real Apple Pencil has negative pointer numbers, and a new one for every stroke.
+    let nr = -1000
+    const pencil = (y) => pg.evaluate(([id, y]) => {
+      const el = document.querySelector('.brain-ink-page'), r = el.getBoundingClientRect()
+      const ev = (type, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'pen', pressure: 0.5, buttons: type === 'pointerup' ? 0 : 1, clientX: r.x + x, clientY: r.y + y, bubbles: true, cancelable: true }))
+      ev('pointerdown', 150)
+      for (let x = 160; x < 350; x += 10) ev('pointermove', x)
+      ev('pointerup', 350)
+    }, [nr--, y])
+    const undoable = () => pg.evaluate(() => !document.querySelector('.brain-ink-bar [aria-label="Rückgängig"]').disabled)
+    await slip('Stift')
+    for (const [i, y] of ys.entries()) { await pencil(y); assert.equal(await stored(), i + 1) }
+    for (const y of ys) assert(await seen(y))
+    await slip('Textmarker')
+    await pencil(365)
+    assert.equal(await stored(), 5)
+    await slip('Radierer')
+    await pencil(ys[0])
+    await pencil(365)
+    await pause(200)
+    assert.equal(await stored(), 3)
+    assert(!(await seen(ys[0])) && (await seen(ys[1])))
+    assert.equal(await pg.locator('.brain-ink-rub').count(), 0)
+    assert(await undoable())
+    // Closed and opened again, everything is still there.
+    await pg.evaluate(async () => {
+      const leaf = app.workspace.getLeavesOfType('brain-ink')[0], f = leaf.view.file
+      leaf.detach()
+      await new Promise((r) => setTimeout(r, 500))
+      await app.workspace.getLeaf('tab').openFile(f)
+    })
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    await pause(500)
+    assert.equal(await stored(), 3)
+    assert((await seen(ys[1])) && (await seen(ys[2])) && (await seen(ys[3])))
+    ok('Apple Pencil mit negativen Nummern: schreiben, radieren, speichern')
   },
 
   async sortieren({ pg, ok, shot, cmd, pause }) {

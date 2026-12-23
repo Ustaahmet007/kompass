@@ -381,7 +381,8 @@ export class InkView extends TextFileView {
   // ---------- pencil ----------
   private pen(el: HTMLElement, page: Page) {
     const live = this.live
-    let id = -1
+    /** The pointer that writes. Any number can be one: the Apple Pencil's are negative. */
+    let id: number | null = null
     let stroke: Stroke | null = null
     let before: Stroke[] = []
     let erased = false
@@ -427,8 +428,8 @@ export class InkView extends TextFileView {
       if (n && g) segments(g, s, n)
     }
     const end = (keep: boolean) => {
-      if (id < 0) return
-      id = -1
+      if (id === null) return
+      id = null
       this.abort = this.finish = null
       from = null
       ring.remove()
@@ -452,8 +453,8 @@ export class InkView extends TextFileView {
         this.abort()
       }
       // If the end of the last stroke was never reported, it still counts.
-      if (id >= 0 && e.pointerType === 'pen') end(true)
-      if (id >= 0 || e.button > 0) return
+      if (id !== null && e.pointerType === 'pen') end(true)
+      if (id !== null || e.button > 0) return
       if (e.pointerType === 'touch' && (this.multi || !this.finger || performance.now() - this.lastPen < 1000)) return
       if (e.pointerType === 'pen') {
         this.lastPen = performance.now()
