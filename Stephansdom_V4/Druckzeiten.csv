@@ -1,0 +1,73 @@
+﻿Datei;Stueck;Minuten_je_Stueck;Gramm_je_Stueck;Im_Gesamtmodell;Slicer_Hinweis
+01_Wand_Nord;1;240;31.2;ja;Low bed adhesion, Thin fragile part
+02_Wand_Nord;1;286;35.4;ja;Low bed adhesion, Thin fragile part
+03_Wand_Nord;1;146;20.0;ja;Low bed adhesion, Thin fragile part
+04_Wand_Nord;1;215;27.5;ja;Thin fragile part
+05_Wand_Nord;1;241;29.2;ja;Low bed adhesion, Thin fragile part
+01_Wand_Sued;1;242;31.2;ja;Low bed adhesion, Thin fragile part
+02_Wand_Sued;1;284;35.4;ja;Low bed adhesion, Thin fragile part
+03_Wand_Sued;1;121;12.9;ja;Low bed adhesion, Thin fragile part
+04_Wand_Sued;1;241;28.9;ja;Low bed adhesion, Thin fragile part
+05_Wand_Sued;1;235;29.2;ja;Low bed adhesion, Thin fragile part
+06_Westfassade_-1;1;126;18.5;ja;Low bed adhesion
+07_Chorabschluss_-1;1;125;16.1;ja;Low bed adhesion, Thin fragile part
+09_Giebel_West_-1;1;33;5.9;ja;
+09_Giebel_Ost_-1;1;31;5.5;ja;
+06_Westfassade_1;1;115;16.2;ja;Low bed adhesion
+07_Chorabschluss_1;1;115;14.0;ja;Low bed adhesion, Thin fragile part
+09_Giebel_West_1;1;34;6.3;ja;
+09_Giebel_Ost_1;1;32;5.9;ja;
+08_Dach_1_-1;1;91;16.8;ja;
+08_Dach_1_1;1;91;16.8;ja;
+08_Dach_2_-1;1;99;18.3;ja;
+08_Dach_2_1;1;99;18.3;ja;
+08_Dach_3_-1;1;85;15.7;ja;
+08_Dach_3_1;1;86;15.9;ja;
+08_Dach_4_-1;1;86;15.8;ja;
+08_Dach_4_1;1;87;16.0;ja;
+08_Dach_5_-1;1;91;16.9;ja;
+08_Dach_5_1;1;94;17.5;ja;
+19_Dachbinder_1;1;35;6.4;ja;
+19_Dachbinder_2;1;35;6.4;ja;
+19_Dachbinder_3;1;31;5.6;ja;
+19_Vierungsbogen;1;82;16.5;ja;
+10_Suedturm_1;1;369;41.1;ja;Thin fragile part
+10_Suedturm_2;1;325;34.0;ja;Thin fragile part
+10_Suedturm_3;1;287;29.2;ja;
+10_Suedturm_4;1;197;21.1;ja;Thin fragile part
+13_Nordturm_1;1;363;40.4;ja;
+13_Nordturm_2;1;314;33.0;ja;Thin fragile part
+13_Nordturm_3;1;203;22.8;ja;
+15_Heidenturm_-1_1;1;188;20.6;ja;
+15_Heidenturm_-1_2;1;146;14.6;ja;
+15_Heidenturm_1_1;1;190;20.6;ja;
+15_Heidenturm_1_2;1;146;14.6;ja;
+11_Suedturm_Helm_1;1;79;6.5;ja;
+11_Suedturm_Helm_2;1;78;7.9;ja;
+11_Suedturm_Helm_3;1;51;3.2;ja;
+11_Suedturm_Helm_4;1;19;1.1;ja;
+12_Turmkreuz;1;3;0.2;ja;
+14_Nordturm_Haube;1;39;6.1;ja;
+16_Heidenturm_Dach_-1;1;44;4.6;ja;
+16_Heidenturm_Dach_1;1;44;4.6;ja;
+17_Kapelle_1;1;62;7.3;ja;
+18_Kapellendach_1;1;13;2.4;ja;
+17_Kapelle_2;1;64;7.7;ja;
+18_Kapellendach_2;1;15;2.7;ja;
+17_Kapelle_3;1;57;6.9;ja;
+18_Kapellendach_3;1;12;2.1;ja;
+21_Sockel_1_SW;1;619;116.4;ja;Floating bridge anchors, Long bridging extrusions
+22_Deckel_1_SW;1;251;51.8;ja;
+21_Sockel_2_SO;1;738;139.1;ja;Floating bridge anchors, Long bridging extrusions
+22_Deckel_2_SO;1;294;61.3;ja;
+21_Sockel_3_NW;1;656;120.5;ja;Floating bridge anchors, Long bridging extrusions
+22_Deckel_3_NW;1;251;51.8;ja;
+21_Sockel_4_NO;1;736;138.2;ja;Floating bridge anchors, Long bridging extrusions
+22_Deckel_4_NO;1;295;61.3;ja;
+20_LED_Schiene_10mm_Nord;4;46;3.1;ja;
+20_LED_Schiene_10mm_Sued;4;46;3.1;ja;
+20_LED_Schiene_5mm;8;39;2.5;optional;
+20_LED_Mast_Turm;5;114;13.8;ja;
+20_LED_Mast_Heidenturm;2;37;6.7;ja;
+23_Eckstueck_Holzsockel;4;55;9.1;optional;
+00_Testkachel_klein;1;24;4.6;optional;Long bridging extrusions

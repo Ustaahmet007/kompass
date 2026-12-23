@@ -1,0 +1,97 @@
+1/2/3  STL-Datei | dicht | Koerper | X Y Z | passt | schmalstes Detail < (mm, Schichthoehe; Masswerk Soll 1,2) | Ueberhang>50Grad mm2 | Auflage mm2
+01_Wand_Nord                     ok 1   64.5  15.4 105.9 ok <1.15 @100.0     147     394
+02_Wand_Nord                     ok 1   76.3  15.4 105.9 ok <1.15 @100.0     195     454
+03_Wand_Nord                     ok 1   37.0  15.4 105.9 ok <1.15 @100.0      86     200
+04_Wand_Nord                     ok 1   61.0  15.4  96.6 ok   <1.0 @89.9     143     386
+05_Wand_Nord                     ok 1   78.1  15.4  96.6 ok   <1.0 @89.9     200     408
+01_Wand_Sued                     ok 1   64.5  15.4 105.9 ok <1.15 @100.0     147     394
+02_Wand_Sued                     ok 1   76.3  15.4 105.9 ok <1.15 @100.0     195     454
+03_Wand_Sued                     ok 1   24.4  15.4 105.9 ok <1.15 @100.0      75     123
+04_Wand_Sued                     ok 1   73.6  15.4  96.6 ok   <1.0 @89.9     191     413
+05_Wand_Sued                     ok 1   78.1  15.4  96.6 ok   <1.0 @89.9     200     408
+06_Westfassade_-1                ok 1   38.0  11.2 104.3 ok  <1.95 @28.5      40     141
+07_Chorabschluss_-1              ok 1   53.4   9.8  95.2 ok  <1.55 @12.4      97     154
+09_Giebel_West_-1                ok 1   69.2  34.9   8.8 ok            -      23    1640
+09_Giebel_Ost_-1                 ok 1   59.4  50.3   8.8 ok            -      23    1488
+06_Westfassade_1                 ok 1   34.9  11.2 104.3 ok  <1.95 @28.5      40     120
+07_Chorabschluss_1               ok 1   50.3   9.8  95.2 ok  <1.55 @12.4      97     133
+09_Giebel_West_1                 ok 1   69.2  41.0   8.8 ok            -      23    1767
+09_Giebel_Ost_1                  ok 1   59.4  56.4   8.8 ok            -      23    1615
+08_Dach_1_-1                     ok 1   91.3  71.2   3.8 ok            -      28    5872
+08_Dach_1_1                      ok 1   91.3  71.2   3.8 ok            -      28    5872
+08_Dach_2_-1                     ok 1   91.3  73.3   3.8 ok            -      28    6389
+08_Dach_2_1                      ok 1   91.3  73.3   3.8 ok            -      28    6389
+08_Dach_3_-1                     ok 1   91.3  73.4   3.8 ok            -      28    5492
+08_Dach_3_1                      ok 1   91.3  73.4   3.8 ok            -      28    5570
+08_Dach_4_-1                     ok 1   79.3  73.3   3.8 ok            -      27    5506
+08_Dach_4_1                      ok 1   79.3  73.3   5.8 ok    <0.8 @3.7      27    5342
+08_Dach_5_-1                     ok 1   79.3  78.2   3.8 ok            -      27    5888
+08_Dach_5_1                      ok 1   79.3  78.2   5.8 ok    <0.8 @3.7      27    5888
+19_Dachbinder_1                  ok 1  110.0  69.3   6.0 ok            -       0    1347
+19_Dachbinder_2                  ok 1  110.0  69.3   6.0 ok            -       0    1347
+19_Dachbinder_3                  ok 1   96.0  59.6   6.0 ok            -       0    1157
+19_Vierungsbogen                 ok 1  164.6  78.8   7.5 ok            -       0    5659
+10_Suedturm_1                    ok 1   57.4  52.0  83.1 ok   <1.55 @9.6     468     571
+10_Suedturm_2                    ok 1   48.6  48.6  80.1 ok   <1.55 @7.0     472     440
+10_Suedturm_3                    ok 1   43.0  43.0  75.9 ok   <1.55 @6.7     409     387
+10_Suedturm_4                    ok 1   36.0  36.0  66.1 ok   <1.0 @50.2     319     321
+13_Nordturm_1                    ok 1   57.4  51.4  81.0 ok   <1.55 @9.4     442     570
+13_Nordturm_2                    ok 1   47.9  47.9  78.0 ok  <1.15 @64.8     463     433
+13_Nordturm_3                    ok 1   41.6  41.6  57.0 ok   <1.0 @40.0     431     374
+15_Heidenturm_-1_1               ok 1   27.8  27.8  81.0 ok   <1.55 @9.4     151     279
+15_Heidenturm_-1_2               ok 1   23.4  23.4  74.5 ok   <1.55 @6.5     146     203
+15_Heidenturm_1_1                ok 1   27.8  27.8  81.0 ok   <1.55 @9.4     151     279
+15_Heidenturm_1_2                ok 1   23.4  23.4  74.5 ok   <1.55 @6.5     146     203
+11_Suedturm_Helm_1               ok 1   36.5  36.5  56.3 ok   <1.15 @4.2     247     644
+11_Suedturm_Helm_2               ok 1   28.1  28.1  57.0 ok   <1.15 @5.9     153     182
+11_Suedturm_Helm_3               ok 1   17.0  17.0  55.5 ok   <1.15 @7.3      61      96
+11_Suedturm_Helm_4               ok 1   10.1  10.1  27.8 ok  <1.95 @25.3      15      50
+12_Turmkreuz                     ok 1    6.2   6.2  11.2 ok   <1.95 @0.1       4      17
+14_Nordturm_Haube                ok 1   37.8  37.8  35.0 ok  <1.95 @27.1       7     561
+16_Heidenturm_Dach_-1            ok 1   25.2  25.2  45.5 ok  <1.55 @42.4       4     253
+16_Heidenturm_Dach_1             ok 1   25.2  25.2  45.5 ok  <1.55 @42.4       4     253
+17_Kapelle_1                     ok 1   45.5  15.4  36.3 ok   <1.55 @8.0      86     209
+18_Kapellendach_1                ok 1   46.9  20.4   3.2 ok            -      42     828
+17_Kapelle_2                     ok 1   49.0  16.1  36.3 ok   <1.55 @8.0      90     219
+18_Kapellendach_2                ok 1   50.4  20.9   3.2 ok            -      41     923
+17_Kapelle_3                     ok 1   38.5  16.1  36.3 ok   <1.55 @8.0      67     197
+18_Kapellendach_3                ok 1   39.9  20.9   3.2 ok            -      41     722
+21_Sockel_1_SW                   ok 1  198.9 115.4  45.0 ok            -    2018   20753
+22_Deckel_1_SW                   ok 1  195.6 112.1   3.0 ok            -       0   21082
+21_Sockel_2_SO                   ok 1  241.0 115.4  45.0 ok   <1.55 @0.1    2364   24807
+22_Deckel_2_SO                   ok 1  231.6 112.1   3.0 ok            -       0   25115
+21_Sockel_3_NW                   ok 1  198.9 121.5  45.0 ok   <1.95 @0.1    1643   21165
+22_Deckel_3_NW                   ok 1  195.6 112.1   3.0 ok            -       0   21082
+21_Sockel_4_NO                   ok 1  241.0 121.5  45.0 ok            -    2286   24924
+22_Deckel_4_NO                   ok 1  231.6 112.1   3.0 ok            -       0   25115
+20_LED_Schiene_10mm_Nord         ok 1   14.4   9.4  44.0 ok            -       0      54
+20_LED_Schiene_10mm_Sued         ok 1   14.4   9.4  44.0 ok            -       0      54
+20_LED_Schiene_5mm               ok 1    9.4   9.4  44.0 ok            -       0      43
+20_LED_Mast_Turm                 ok 1   12.0  12.0 102.0 ok  <1.95 @94.9       3      64
+20_LED_Mast_Heidenturm           ok 1  135.0   8.0   8.0 ok            -       0    1080
+23_Eckstueck_Holzsockel          ok 1   35.0  35.0  37.0 ok            -      37     619
+00_Testkachel_klein              ok 1   52.0  28.0   5.0 ok            -     457     999
+dicht+1 Koerper: 72 von 72
+4  Durchdringung: 0 Paare von 240 benachbarten
+5  Montage senkrecht von oben simuliert, Konflikte: 0
+   Dachplatten einzeln am fertigen Modell abhebbar, Konflikte: 0
+5b Seitlich gehalten (1 mm Schub in x/y): 70 von 80 | frei: ["20_LED_Schiene_10mm_Nord#1 ['+x', '-x']", "20_LED_Schiene_10mm_Nord#2 ['+x', '-x']", "20_LED_Schiene_10mm_Nord#3 ['+x', '-x']", "20_LED_Schiene_10mm_Nord#4 ['+x', '-x']", "20_LED_Schiene_10mm_Sued#1 ['+x', '-x']", "20_LED_Schiene_10mm_Sued#2 ['+x', '-x']", "20_LED_Schiene_10mm_Sued#3 ['+x', '-x']", "20_LED_Schiene_10mm_Sued#4 ['+x', '-x']", "20_LED_Mast_Turm#3 ['-y']", "20_LED_Mast_Turm#5 ['-y']"]
+6  Suedturm: Sockelbohrung D5,8 frei: True; Turmkern D12 frei bis 284 mm: True; Kabel D3,4 neben LED-Mast frei: True
+6  Nordturm: Sockelbohrung D5,8 frei: True; Turmkern D12 frei bis 200 mm: True; Kabel D3,4 neben LED-Mast frei: True
+6  Heidenturm S: Sockelbohrung D5,8 frei: True; Turmkern D12 frei bis 144 mm: True; Kabel D3,4 neben LED-Mast frei: True
+6  Heidenturm N: Sockelbohrung D5,8 frei: True; Turmkern D12 frei bis 144 mm: True; Kabel D3,4 neben LED-Mast frei: True
+   Suedturmhelm Kern D12 frei bis 336 : True | D7 bis 388 : True
+   Langhaus-Bohrung (60,20): D5,8 frei bis unters Dach (z=100): True
+   Langhaus-Bohrung (125,20): D5,8 frei bis unters Dach (z=100): True
+   Langhaus-Bohrung (270,20): D5,8 frei bis unters Dach (z=100): True
+   Langhaus-Bohrung (335,20): D5,8 frei bis unters Dach (z=100): True
+   Kapelle 1: True
+   Kapelle 2: True
+   Kapelle 3: True
+   Fachhoehe frei: 37.0 mm; Mindestspalte:
+   01_Wand_Sued <-> 02_Wand_Sued: 0.200
+   21_Sockel_1_SW <-> 02_Wand_Sued: 0.000
+   10_Suedturm_1 <-> 10_Suedturm_2: 0.000
+   10_Suedturm_4 <-> 11_Suedturm_Helm_1: 0.000
+   08_Dach_2_1 <-> 02_Wand_Nord: 0.100
+   21_Sockel_1_SW <-> 21_Sockel_2_SO: 0.200

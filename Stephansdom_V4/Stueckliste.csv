@@ -1,0 +1,73 @@
+﻿Datei;Stueck;X_mm;Y_mm;Z_mm;Koerper;Wasserdicht;Druckausrichtung;Stuetzen;Volumen_cm3;Filament_g_je_Stueck_ca;Verbunden_mit;Im_Gesamtmodell
+01_Wand_Nord;1;64.51;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;25.78;25.0;21_Sockel (Tasche) / 15_Heidenturm_1_1 + 02_Wand_Nord (Nut-Feder) / 08_Dach_1_1 (Noppen);ja
+02_Wand_Nord;1;76.30;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;29.58;29.5;21_Sockel (Tasche) / 01_Wand_Nord + 03_Wand_Nord (Nut-Feder) / 08_Dach_2_1 (Noppen);ja
+03_Wand_Nord;1;37.01;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;15.99;16.5;21_Sockel (Tasche) / 02_Wand_Nord + 13_Nordturm_1 (Nut-Feder) / 08_Dach_3_1 (Noppen);ja
+04_Wand_Nord;1;61.01;15.45;96.64;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;22.89;22.1;21_Sockel (Tasche) / 13_Nordturm_1 + 05_Wand_Nord (Nut-Feder) / 08_Dach_4_1 (Noppen);ja
+05_Wand_Nord;1;78.10;15.45;96.64;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;23.99;26.1;21_Sockel (Tasche) / 04_Wand_Nord + 07_Chorabschluss_1 (Nut-Feder) / 08_Dach_5_1 (Noppen);ja
+01_Wand_Sued;1;64.51;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;25.78;25.0;21_Sockel (Tasche) / 15_Heidenturm_-1_1 + 02_Wand_Sued (Nut-Feder) / 08_Dach_1_-1 (Noppen);ja
+02_Wand_Sued;1;76.30;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;29.58;29.5;21_Sockel (Tasche) / 01_Wand_Sued + 03_Wand_Sued (Nut-Feder) / 08_Dach_2_-1 (Noppen);ja
+03_Wand_Sued;1;24.41;15.45;105.95;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;9.96;11.5;21_Sockel (Tasche) / 02_Wand_Sued + 10_Suedturm_1 (Nut-Feder) / 08_Dach_3_-1 (Noppen);ja
+04_Wand_Sued;1;73.61;15.45;96.64;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;24.25;24.7;21_Sockel (Tasche) / 10_Suedturm_1 + 05_Wand_Sued (Nut-Feder) / 08_Dach_4_-1 (Noppen);ja
+05_Wand_Sued;1;78.10;15.45;96.64;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;23.99;26.1;21_Sockel (Tasche) / 04_Wand_Sued + 07_Chorabschluss_-1 (Nut-Feder) / 08_Dach_5_-1 (Noppen);ja
+06_Westfassade_-1;1;38.01;11.24;104.30;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;15.10;13.9;21_Sockel (Tasche) / 06_Westfassade_1 + 15_Heidenturm_-1_1 (Nut-Feder) / 09_Giebel_West_-1 (2 Stifte);ja
+07_Chorabschluss_-1;1;53.40;9.75;95.20;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;13.35;13.3;21_Sockel (Tasche) / 07_Chorabschluss_1 + 05_Wand (Nut-Feder) / 09_Giebel_Ost_-1 (2 Stifte);ja
+09_Giebel_West_-1;1;69.18;34.91;8.80;1;True;liegend, Aussenseite unten;NEIN;6.60;5.9;06_Westfassade_-1 (2 Stifte) / 09_Giebel_West_1 (Schwalbenschwanz);ja
+09_Giebel_Ost_-1;1;59.39;50.30;8.80;1;True;liegend, Aussenseite unten;NEIN;6.30;5.5;07_Chorabschluss_-1 (2 Stifte) / 09_Giebel_Ost_1 (Schwalbenschwanz);ja
+06_Westfassade_1;1;34.91;11.24;104.30;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;13.05;13.5;21_Sockel (Tasche) / 06_Westfassade_-1 + 15_Heidenturm_1_1 (Nut-Feder) / 09_Giebel_West_1 (2 Stifte);ja
+07_Chorabschluss_1;1;50.30;9.75;95.20;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;11.49;12.9;21_Sockel (Tasche) / 07_Chorabschluss_-1 + 05_Wand (Nut-Feder) / 09_Giebel_Ost_1 (2 Stifte);ja
+09_Giebel_West_1;1;69.18;41.01;8.80;1;True;liegend, Aussenseite unten;NEIN;7.38;6.3;06_Westfassade_1 (2 Stifte) / 09_Giebel_West_-1 (Schwalbenschwanz);ja
+09_Giebel_Ost_1;1;59.39;56.40;8.80;1;True;liegend, Aussenseite unten;NEIN;7.08;5.9;07_Chorabschluss_1 (2 Stifte) / 09_Giebel_Ost_-1 (Schwalbenschwanz);ja
+08_Dach_1_-1;1;91.26;71.20;3.80;1;True;liegend, Ziegelseite oben;NEIN;20.59;18.7;01_Wand_Sued (2 Noppen, NICHT kleben);ja
+08_Dach_1_1;1;91.26;71.20;3.80;1;True;liegend, Ziegelseite oben;NEIN;20.59;18.7;01_Wand_Nord (2 Noppen, NICHT kleben);ja
+08_Dach_2_-1;1;91.26;73.30;3.80;1;True;liegend, Ziegelseite oben;NEIN;22.45;20.3;02_Wand_Sued (2 Noppen, NICHT kleben);ja
+08_Dach_2_1;1;91.26;73.30;3.80;1;True;liegend, Ziegelseite oben;NEIN;22.45;20.3;02_Wand_Nord (2 Noppen, NICHT kleben);ja
+08_Dach_3_-1;1;91.26;73.40;3.80;1;True;liegend, Ziegelseite oben;NEIN;19.06;17.4;03_Wand_Sued (2 Noppen, NICHT kleben);ja
+08_Dach_3_1;1;91.26;73.40;3.80;1;True;liegend, Ziegelseite oben;NEIN;19.42;17.7;03_Wand_Nord (2 Noppen, NICHT kleben);ja
+08_Dach_4_-1;1;79.27;73.30;3.80;1;True;liegend, Ziegelseite oben;NEIN;19.41;17.6;04_Wand_Sued (2 Noppen, NICHT kleben);ja
+08_Dach_4_1;1;79.27;73.30;5.80;1;True;liegend, Ziegelseite oben;NEIN;20.20;17.2;04_Wand_Nord (2 Noppen, NICHT kleben);ja
+08_Dach_5_-1;1;79.27;78.20;3.80;1;True;liegend, Ziegelseite oben;NEIN;20.77;18.8;05_Wand_Sued (2 Noppen, NICHT kleben);ja
+08_Dach_5_1;1;79.27;78.20;5.80;1;True;liegend, Ziegelseite oben;NEIN;22.17;18.9;05_Wand_Nord (2 Noppen, NICHT kleben);ja
+19_Dachbinder_1;1;110.00;69.29;6.00;1;True;liegend;NEIN;8.08;6.9;01_/02_Wand Nord+Sued (liegt auf Wandpfeilern) / 08_Dach_1, 2;ja
+19_Dachbinder_2;1;110.00;69.29;6.00;1;True;liegend;NEIN;8.08;6.9;02_/03_Wand Nord+Sued (liegt auf Wandpfeilern) / 08_Dach_2, 3;ja
+19_Dachbinder_3;1;96.00;59.56;6.00;1;True;liegend;NEIN;6.94;5.9;04_/05_Wand Nord+Sued (liegt auf Wandpfeilern) / 08_Dach_4, 5;ja
+19_Vierungsbogen;1;164.59;78.80;7.50;1;True;liegend;NEIN;21.71;17.1;21_Sockel (Tasche) / 08_Dach_3, 08_Dach_4 (Auflage);ja
+10_Suedturm_1;1;57.38;51.99;83.10;1;True;stehend wie im Modell;NEIN;35.69;41.5;21_Sockel (Tasche) / 03_/04_Wand_Sued (Feder) / 10_Suedturm_2 (Steckring oben);ja
+10_Suedturm_2;1;48.58;48.58;80.10;1;True;stehend wie im Modell;NEIN;30.33;37.1;10_Suedturm_1 (Steckring) / 10_Suedturm_3 (Steckring oben);ja
+10_Suedturm_3;1;42.98;42.98;75.90;1;True;stehend wie im Modell;NEIN;26.72;32.4;10_Suedturm_2 (Steckring) / 10_Suedturm_4 (Steckring oben);ja
+10_Suedturm_4;1;35.98;35.98;66.10;1;True;stehend wie im Modell;NEIN;20.25;21.9;10_Suedturm_3 (Steckring) / 11_Suedturm_Helm_1 (Steckring oben);ja
+13_Nordturm_1;1;57.38;51.38;81.00;1;True;stehend wie im Modell;NEIN;35.33;40.7;21_Sockel (Tasche) / 03_/04_Wand_Nord (Feder) / 13_Nordturm_2 (Steckring oben);ja
+13_Nordturm_2;1;47.88;47.88;78.00;1;True;stehend wie im Modell;NEIN;29.74;35.9;13_Nordturm_1 (Steckring) / 13_Nordturm_3 (Steckring oben);ja
+13_Nordturm_3;1;41.58;41.58;57.00;1;True;stehend wie im Modell;NEIN;22.98;24.7;13_Nordturm_2 (Steckring) / 14_Nordturm_Haube (Steckring oben);ja
+15_Heidenturm_-1_1;1;27.78;27.78;81.00;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;17.27;18.0;21_Sockel (Tasche) / 01_Wand + 06_Westfassade_-1 (Feder) / 15_Heidenturm_-1_2 (Steckring oben);ja
+15_Heidenturm_-1_2;1;23.38;23.38;74.50;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;11.82;14.3;15_Heidenturm_-1_1 (Steckring) / 16_Heidenturm_Dach_-1 (Steckring oben);ja
+15_Heidenturm_1_1;1;27.78;27.78;81.00;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;17.27;18.0;21_Sockel (Tasche) / 01_Wand + 06_Westfassade_1 (Feder) / 15_Heidenturm_1_2 (Steckring oben);ja
+15_Heidenturm_1_2;1;23.38;23.38;74.50;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;11.82;14.3;15_Heidenturm_1_1 (Steckring) / 16_Heidenturm_Dach_1 (Steckring oben);ja
+11_Suedturm_Helm_1;1;36.54;36.54;56.30;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);JA;5.69;7.1;10_Suedturm_4 (Steckring) / 11_Suedturm_Helm_2;ja
+11_Suedturm_Helm_2;1;28.14;28.14;57.00;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);JA;3.20;4.0;11_Suedturm_Helm_1 (Steckring) / 11_Suedturm_Helm_3;ja
+11_Suedturm_Helm_3;1;17.00;17.00;55.50;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);JA;1.51;1.9;11_Suedturm_Helm_2 (Steckring) / 11_Suedturm_Helm_4;ja
+11_Suedturm_Helm_4;1;10.13;10.12;27.80;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;0.81;0.8;11_Suedturm_Helm_3 (Steckring) / 12_Turmkreuz (Zapfen);ja
+12_Turmkreuz;1;6.20;6.20;11.20;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;0.13;0.2;11_Suedturm_Helm_4 (Zapfen, kleben);ja
+14_Nordturm_Haube;1;37.80;37.80;35.00;1;True;stehend wie im Modell;NEIN;6.88;5.7;13_Nordturm_3 (Steckring);ja
+16_Heidenturm_Dach_-1;1;25.20;25.20;45.50;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;6.65;3.9;15_Heidenturm_-1_2 (Ecknocken);ja
+16_Heidenturm_Dach_1;1;25.20;25.20;45.50;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;6.65;3.9;15_Heidenturm_1_2 (Ecknocken);ja
+17_Kapelle_1;1;45.50;15.45;36.25;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;6.00;6.3;21_Sockel (Tasche) / 18_Kapellendach_1 (4 Noppen);ja
+18_Kapellendach_1;1;46.90;20.37;3.20;1;True;liegend, Unterseite unten;NEIN;2.73;2.6;17_Kapelle_1 (4 Noppen, kleben);ja
+17_Kapelle_2;1;49.00;16.15;36.28;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;6.30;6.6;21_Sockel (Tasche) / 18_Kapellendach_2 (4 Noppen);ja
+18_Kapellendach_2;1;50.40;20.88;3.20;1;True;liegend, Unterseite unten;NEIN;3.04;2.8;17_Kapelle_2 (4 Noppen, kleben);ja
+17_Kapelle_3;1;38.50;16.15;36.28;1;True;stehend wie im Modell, Brim 5 mm (danach abschneiden);NEIN;5.78;5.9;21_Sockel (Tasche) / 18_Kapellendach_3 (4 Noppen);ja
+18_Kapellendach_3;1;39.90;20.88;3.20;1;True;liegend, Unterseite unten;NEIN;2.39;2.3;17_Kapelle_3 (4 Noppen, kleben);ja
+21_Sockel_1_SW;1;198.90;115.40;45.00;1;True;Oberseite nach unten;NEIN;156.40;110.5;21_Sockel_2,3 (Schwalbenschwanz) / 22_Deckel_1 (6x M2,5);ja
+22_Deckel_1_SW;1;195.55;112.05;3.00;1;True;liegend;NEIN;63.52;53.6;21_Sockel_1_SW (6x Schraube M2,5x10);ja
+21_Sockel_2_SO;1;241.00;115.40;45.00;1;True;Oberseite nach unten;NEIN;191.82;130.9;21_Sockel_1,4 (Schwalbenschwanz) / 22_Deckel_2 (6x M2,5);ja
+22_Deckel_2_SO;1;231.55;112.05;3.00;1;True;liegend;NEIN;75.62;63.4;21_Sockel_2_SO (6x Schraube M2,5x10);ja
+21_Sockel_3_NW;1;198.90;121.50;45.00;1;True;Oberseite nach unten;NEIN;165.42;112.7;21_Sockel_1,4 (Schwalbenschwanz) / 22_Deckel_3 (6x M2,5);ja
+22_Deckel_3_NW;1;195.55;112.05;3.00;1;True;liegend;NEIN;63.52;53.6;21_Sockel_3_NW (6x Schraube M2,5x10);ja
+21_Sockel_4_NO;1;241.00;121.50;45.00;1;True;Oberseite nach unten;NEIN;191.09;129.9;21_Sockel_2,3 (Schwalbenschwanz) / 22_Deckel_4 (6x M2,5);ja
+22_Deckel_4_NO;1;231.55;112.05;3.00;1;True;liegend;NEIN;75.62;63.4;21_Sockel_4_NO (6x Schraube M2,5x10);ja
+20_LED_Schiene_10mm_Nord;4;14.40;9.40;44.00;1;True;hochkant auf Stirnflaeche, Brim;NEIN;2.37;2.8;Wandhaken 01_,02_,04_,05_Wand (eingehaengt);ja
+20_LED_Schiene_10mm_Sued;4;14.40;9.40;44.00;1;True;hochkant auf Stirnflaeche, Brim;NEIN;2.37;2.8;Wandhaken 01_,02_,04_,05_Wand (eingehaengt);ja
+20_LED_Schiene_5mm;8;9.40;9.40;44.00;1;True;hochkant auf Stirnflaeche, Brim;NEIN;1.91;2.3;wie 10mm, Alternative fuer 5-mm-Streifen (8 Stk);optional
+20_LED_Mast_Turm;5;12.00;12.00;102.00;1;True;stehend, Brim;NEIN;10.65;8.1;"21_Sockel (Tasche) / untereinander gesteckt; 3 Stk Suedturm, 2 Stk Nordturm";ja
+20_LED_Mast_Heidenturm;2;135.00;8.00;8.00;1;True;liegend, offene Seite oben;NEIN;5.56;6.5;21_Sockel (Tasche);ja
+23_Eckstueck_Holzsockel;4;35.00;35.00;37.00;1;True;stehend;NEIN;12.18;8.2;nur Holz-Variante (4 Stk), siehe DXF;optional
+00_Testkachel_klein;1;52.00;28.00;5.00;1;True;Oberseite nach unten;NEIN;5.60;4.8;Passprobe: 01_Wand_Sued + 02_Wand_Sued;optional
