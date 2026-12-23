@@ -16,6 +16,8 @@ export type Shape = keyof typeof SHAPES
 export interface UniverseSettings { shape: Shape; bright: number; size: number; speed: number; names: boolean }
 
 type V3 = [number, number, number]
+/** Left, top, right and bottom of a place where no name may go. */
+type Box = [number, number, number, number]
 const TAU = Math.PI * 2
 const GOLD = Math.PI * (3 - Math.sqrt(5))
 export const hue = (f: number) => (f * 137.5 + 190) % 360
@@ -169,7 +171,7 @@ export class Scene {
       const list = by.get(name) ?? []
       list.forEach((file, i) => {
         const g = age.get(file.path)!
-        mk({ f, to: place(shape, f, F, (i + 0.5) / list.length, g, rng(file.path)), r: 2 + Math.min(3, Math.sqrt(deg.get(file.path) ?? 0)), born: g, kind: 'note', name: file.basename, file }, old.get('note' + file.path))
+        mk({ f, to: place(shape, f, F, (i + 0.5) / list.length, g, rng(file.path)), r: 2 + Math.min(3, Math.sqrt(deg.get(file.path) ?? 0)), born: g, kind: 'note', name: file.basename.replace(/^\d{4}-(\d\d)-(\d\d)(?= )/, (_, m, d) => `${+d}.${+m}.`), file }, old.get('note' + file.path))
       })
       mk({ f, to: hub(shape, f, F), r: 2.2, born: Math.min(1, ...list.map((x) => age.get(x.path)!)), kind: 'hub', name }, old.get('hub' + name))
     })
@@ -207,7 +209,7 @@ export class Scene {
     return [(w - this.inset) / 2 + x * R * k, h / 2 - (ay * Math.cos(this.pitch) - z * Math.sin(this.pitch)) * R * k]
   }
 
-  draw(g: CanvasRenderingContext2D, w: number, h: number, o: { bright: number; size: number; names: boolean }, ease = 0.09) {
+  draw(g: CanvasRenderingContext2D, w: number, h: number, o: { bright: number; size: number; names: boolean; avoid?: Box[]; notes?: boolean }, ease = 0.09) {
     const vw = w - this.inset
     const R = Math.min(vw * 0.4, h * 0.42) * this.zoom
     const [cy, sy, cp, sp] = [Math.cos(this.yaw), Math.sin(this.yaw), Math.cos(this.pitch), Math.sin(this.pitch)]
@@ -240,12 +242,13 @@ export class Scene {
       g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
     }
     g.globalCompositeOperation = 'source-over'
-    if (this.glow) this.rings(g)
-    else if (o.names) this.labels(g, live)
+    const taken = [...(o.avoid ?? [])]
+    if (this.glow) this.rings(g, taken)
+    if (o.names) this.labels(g, live, taken, o.notes !== false && !this.glow)
     g.globalAlpha = 1
   }
 
-  private rings(g: CanvasRenderingContext2D) {
+  private rings(g: CanvasRenderingContext2D, taken: Box[]) {
     g.textAlign = 'center'
     g.globalAlpha = 1
     for (const p of this.pts) if (p.file && this.glow!.has(p.file.path)) {
@@ -255,19 +258,22 @@ export class Scene {
       g.arc(p.sx, p.sy, 13, 0, 7)
       g.stroke()
       if (this.glow!.size > 6) continue
-      g.fillStyle = '#fff'
+      const name = p.name.length > 30 ? `${p.name.slice(0, 29)}…` : p.name
       g.font = '600 13px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
-      g.fillText(p.name.length > 30 ? `${p.name.slice(0, 29)}…` : p.name, p.sx, p.sy + 32)
+      const half = g.measureText(name).width / 2 + 6, box: Box = [p.sx - half, p.sy + 18, p.sx + half, p.sy + 38]
+      if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue
+      taken.push(box, [p.sx - 15, p.sy - 15, p.sx + 15, p.sy + 15])
+      g.fillStyle = '#fff'
+      g.fillText(name, p.sx, p.sy + 32)
     }
   }
   /** Folder names always win; note names fill the gaps that are left. */
-  private labels(g: CanvasRenderingContext2D, live: (p: P) => boolean) {
-    const taken: [number, number, number, number][] = []
+  private labels(g: CanvasRenderingContext2D, live: (p: P) => boolean, taken: Box[], notes: boolean) {
     const put = (p: P, font: string, color: string, dy: number) => {
       g.font = font
       const text = p.name.length > 26 ? `${p.name.slice(0, 25)}…` : p.name
       const tw = g.measureText(text).width
-      const box: [number, number, number, number] = [p.sx - tw / 2 - 4, p.sy + dy - 13, p.sx + tw / 2 + 4, p.sy + dy + 5]
+      const box: Box = [p.sx - tw / 2 - 4, p.sy + dy - 13, p.sx + tw / 2 + 4, p.sy + dy + 5]
       if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return false
       taken.push(box)
       g.fillStyle = color
@@ -282,7 +288,7 @@ export class Scene {
     }
     let n = 0
     const max = this.focus >= 0 ? 60 : Math.min(70, 14 * this.zoom * this.zoom)
-    for (const p of front) if (p.kind === 'note' && n < max && p.sz > -0.2) {
+    if (notes) for (const p of front) if (p.kind === 'note' && n < max && p.sz > -0.2) {
       g.globalAlpha = Math.max(0.3, 0.55 + p.sz * 0.35)
       if (put(p, '12px "DIN Alternate", "Avenir Next", system-ui, sans-serif', `hsl(${hue(p.f)} 70% 82%)`, 17)) n++
     }
@@ -323,7 +329,9 @@ export class Sky {
   private canvas = noSwipe(this.el.createEl('canvas')) as HTMLCanvasElement
   private raf = 0
   private shape: Shape | null = null
-  private trip: { p: P | null; zoom: number; x: number; y: number; start: number; ms: number; from: number[]; done: () => void } | null = null
+  private trip: { p: P | null; zoom: number; x: number; y: number; start: number; ms: number; from: number[]; yaw: number; turn: number; done: () => void } | null = null
+  /** What lies over the galaxy, so that names don't end up behind it. */
+  private avoid: Box[] = []
   /** Stays on the star it flew to until it is sent home. */
   private held = false
   private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -370,7 +378,15 @@ export class Sky {
       if (!this.trip && !this.held && !this.still) this.scene.yaw += dt * 0.05 * this.o().speed
       const { g, w, h } = fitCanvas(this.canvas)
       this.move(w, h)
-      this.scene.draw(g, w, h, { ...this.o(), names: false })
+      if (frame % 20 < 2) {
+        const c = this.canvas.getBoundingClientRect()
+        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll('.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start'), (e): Box => {
+          const r = e.getBoundingClientRect()
+          return [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]
+        }).filter((b) => b[2] > b[0])
+      }
+      // From far away only the subjects, on the way to a star also the notes around it.
+      this.scene.draw(g, w, h, { ...this.o(), names: true, notes: false, avoid: host.hasClass('flying') ? [] : this.avoid })
     }
     this.raf = requestAnimationFrame(loop)
   }
@@ -378,13 +394,17 @@ export class Sky {
   private move(w: number, h: number) {
     const s = this.scene, m = this.trip
     if (!m) return
-    const x = m.ms ? Math.min(1, (performance.now() - m.start) / m.ms) : 1, k = x * x * (3 - 2 * x)
+    const x = m.ms ? Math.min(1, (performance.now() - m.start) / m.ms) : 1
+    const smooth = (a: number, b: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+    // First it turns, then it dives in. The two overlap a little, so that it stays one movement.
+    s.yaw = m.yaw + m.turn * smooth(0, m.p ? 0.72 : 1)
+    const k = smooth(m.p ? 0.5 : 0, 1)
     s.zoom = m.from[0] * (m.zoom / m.from[0]) ** k
     if (m.p) {
       const [sx, sy] = s.spot(m.p, w, h)
-      s.panX = m.from[1] + (w * m.x - m.from[1]) * k - sx
-      s.panY = m.from[2] + (h * m.y - m.from[2]) * k - sy
-    } else { s.panX = m.from[3] * (1 - k); s.panY = m.from[4] * (1 - k) }
+      s.panX = m.from[1] * (1 - k) + (w * m.x - sx) * k
+      s.panY = m.from[2] * (1 - k) + (h * m.y - sy) * k
+    } else { s.panX = m.from[1] * (1 - k); s.panY = m.from[2] * (1 - k) }
     if (x === 1 && performance.now() - m.start > m.ms + (m.p && m.ms ? 250 : 0)) this.land()
   }
   private land() {
@@ -392,12 +412,19 @@ export class Sky {
     this.trip = null
     m?.done()
   }
-  private go(p: P | null, zoom: number, x: number, y: number, ms: number) {
+  /** `far`: turns the long way round, at least half a turn. */
+  private go(p: P | null, zoom: number, x: number, y: number, ms: number, far = false) {
     this.land()
-    const s = this.scene, w = this.canvas.clientWidth, h = this.canvas.clientHeight
-    const [sx, sy] = p ? s.spot(p, w, h) : [0, 0]
+    const s = this.scene, TURN = Math.PI * 2
+    let turn = 0
+    if (p) {
+      // The angle at which the star is right in front.
+      turn = (((Math.atan2(p.at[0], p.at[2]) - s.yaw) % TURN) + TURN) % TURN
+      if (turn > Math.PI !== far) turn -= TURN
+      if (this.still) turn = 0
+    }
     this.held = !!p
-    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms, from: [s.zoom, sx + s.panX, sy + s.panY, s.panX, s.panY], done } })
+    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms, from: [s.zoom, s.panX, s.panY], yaw: s.yaw, turn, done } })
   }
   /** Flies to a note and lands on it. */
   async to(f: TFile) {
@@ -405,7 +432,7 @@ export class Sky {
     if (!p) return
     this.scene.focus = -1
     this.scene.glow = new Set([f.path])
-    await this.go(p, 4, 0.5, 0.5, 1300)
+    await this.go(p, 4, 0.5, 0.5, 2200, true)
   }
   /** Turns to a subject, or to several notes that shine. */
   look(subject: string | null, files: TFile[]) {
@@ -413,7 +440,7 @@ export class Sky {
     const p = (subject && this.scene.hub(subject)) || (files[0] && this.scene.find(files[0].path))
     // Beside the answer, or below it where there is no room.
     const wide = this.canvas.clientWidth > 900
-    if (p) void this.go(p, subject ? 1.9 : 1.4, wide ? 0.75 : 0.5, wide ? 0.5 : 0.75, 1100)
+    if (p) void this.go(p, subject ? 1.9 : 1.4, wide ? 0.75 : 0.5, wide ? 0.5 : 0.75, 1300)
   }
   home() {
     if (!this.held && !this.scene.glow) return

@@ -299,14 +299,19 @@ const parts = {
     // The star that was asked for ends up in the middle of the screen, and a tap skips the flight.
     await home()
     const v = `app.workspace.getLeavesOfType('brain-room')[0].view`
-    await pg.evaluate(`(() => { const v = ${v}, to = v.sky.to.bind(v.sky); v.sky.to = async (f) => { await to(f); const p = v.sky.scene.find(f.path), c = v.sky.canvas; window.landed = [p.sx / c.clientWidth, p.sy / c.clientHeight, v.sky.scene.zoom] } })()`)
+    await pg.evaluate(`(() => { const v = ${v}, to = v.sky.to.bind(v.sky); v.sky.to = async (f) => { await to(f); const p = v.sky.scene.find(f.path), c = v.sky.canvas; window.landed = [p.sx / c.clientWidth, p.sy / c.clientHeight, v.sky.scene.zoom, Math.abs(v.sky.scene.yaw - yaw0) * 180 / Math.PI, p.sz] } })()`)
+    await pg.waitForFunction(`!${v}.sky.flying`)
+    // It lies on the left, so the galaxy turns 270 degrees until it is in front.
+    await pg.evaluate(`(() => { const s = ${v}.sky.scene, p = s.pts.find((p) => p.file?.path.includes('Wellen.mitschrift')); s.yaw = Math.atan2(p.at[0], p.at[2]) + Math.PI / 2; window.yaw0 = s.yaw })()`)
+    await pause(150)
+    const left = await pg.evaluate(`(() => { const s = ${v}.sky.scene, p = s.pts.find((p) => p.file?.path.includes('Wellen.mitschrift')); return p.sx / ${v}.sky.canvas.clientWidth })()`)
     await say('Physik von gestern')
     await pause(500)
     assert(await pg.evaluate(`${v}.sky.flying && ${v}.contentEl.hasClass('flying')`))
     await shot('flug')
     await pg.waitForFunction(() => window.landed)
     const at = await pg.evaluate(() => landed)
-    assert(Math.abs(at[0] - 0.5) < 0.02 && Math.abs(at[1] - 0.5) < 0.02 && at[2] > 3.5, String(at))
+    assert(Math.abs(at[0] - 0.5) < 0.02 && Math.abs(at[1] - 0.5) < 0.02 && at[2] > 3.5 && Math.abs(at[3] - 270) < 5 && at[4] > 0 && left < 0.5, `${left} ${at}`)
     await home()
     await say('letzte Stunde HWE')
     await pause(200)
