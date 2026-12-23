@@ -313,11 +313,12 @@ export class Sky {
   private fresh = true
   private host: HTMLElement | null = null
   private pinch: { d: number; x: number; y: number } | null = null
-  private back = this.el.createEl('button', { cls: 'brain-whole', text: 'Alles zeigen' })
+  private back = this.el.createEl('button', { cls: 'brain-whole', attr: { 'aria-label': 'Alles zeigen' } })
   private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private o: () => UniverseSettings, private pages: (f: TFile) => number, tap: (f: TFile | null) => void) {
     const c = this.canvas
+    setIcon(this.back, 'minimize-2')
     this.back.onclick = () => this.whole()
     let from: { id: number; x: number; y: number; moved: number } | null = null
     c.addEventListener('pointerdown', (e) => { from ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 } })
@@ -344,7 +345,7 @@ export class Sky {
   }
   get flying() { return !!this.trip }
   get pinching() { return !!this.pinch }
-  /** Zoomed in by hand: the question and the cards step aside. */
+  /** Zoomed in by hand. The question and the cards stay where they are. */
   private get near() { return !!this.host?.hasClass('near') }
   /** Two fingers zoom anywhere on the start page, also above the cards. */
   private fingers(host: HTMLElement) {
@@ -376,7 +377,7 @@ export class Sky {
     host.addEventListener('touchend', end)
     host.addEventListener('touchcancel', end)
   }
-  /** Back to all of it, with the question and the cards. */
+  /** Back to all of it. */
   whole(ms = 600) {
     this.host?.removeClass('near')
     if (ms) return void this.go(null, 1, 0.5, 0.5, ms)
@@ -413,7 +414,7 @@ export class Sky {
       this.move(w, h)
       if (frame % 20 < 2) {
         const c = this.canvas.getBoundingClientRect()
-        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll(this.near ? '.brain-nav button, .brain-whole' : '.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start, .brain-forms'), (e): Box => {
+        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll('.brain-nav button, .brain-whole, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start, .brain-forms'), (e): Box => {
           const r = e.getBoundingClientRect()
           return [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]
         }).filter((b) => b[2] > b[0])
