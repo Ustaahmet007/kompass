@@ -45,6 +45,24 @@ export function likely(all: string[], log: Lesson[], now = new Date()) {
   return { sure, list: sure ? [sure, ...rest] : rest }
 }
 
+export interface Slot { day: number; from: number; to: number; subject: string }
+const DAYS = ['so', 'mo', 'di', 'mi', 'do', 'fr', 'sa']
+/** One lesson per line: "Mo 08:00-08:50 Mathe". Other lines are ignored. */
+export function readPlan(text: string): Slot[] {
+  return text.split('\n').flatMap((l) => {
+    const m = /^\s*(so|mo|di|mi|do|fr|sa)\p{L}*\.?\s+(\d{1,2})[:.](\d\d)\s*[-–]\s*(\d{1,2})[:.](\d\d)\s+(.+?)\s*$/iu.exec(l)
+    return m ? [{ day: DAYS.indexOf(m[1].toLowerCase()), from: +m[2] * 60 + +m[3], to: +m[4] * 60 + +m[5], subject: m[6] }] : []
+  }).sort((a, b) => a.day - b.day || a.from - b.from)
+}
+const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes()
+/** The lesson that is on, or starts within ten minutes. */
+export function lessonAt(plan: Slot[], now = new Date()) {
+  const min = minutes(now), today = plan.filter((s) => s.day === now.getDay())
+  return today.find((s) => s.from <= min && min < s.to) ?? today.find((s) => s.from > min && s.from - min <= 10)
+}
+/** The next lesson that hasn't started yet today. */
+export const nextLesson = (plan: Slot[], now = new Date()) => plan.find((s) => s.day === now.getDay() && s.from > minutes(now))
+
 export class SubjectModal extends Modal {
   constructor(private plugin: BrainPlugin, private heading: string, private done: (subject: string) => void) { super(plugin.app) }
   onOpen() {

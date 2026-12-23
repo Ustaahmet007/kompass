@@ -824,7 +824,7 @@ class FilePicker extends FuzzySuggestModal<TFile> {
   onChooseItem(f: TFile) { this.cb(f) }
 }
 
-/** `join`: go on in the note of today if this subject already has one. */
+/** `join`: go on in the note of today if this subject already has one. Returns the note if it is new. */
 export async function newInk(plugin: BrainPlugin, folder: string, join = false) {
   const { app } = plugin
   const dir = folder === '/' ? '' : folder, subject = dir.split('/')[0], now = new Date()
@@ -833,7 +833,9 @@ export async function newInk(plugin: BrainPlugin, folder: string, join = false) 
     void plugin.saveSettings()
   }
   const today = join && subject ? app.vault.getFiles().find((f) => f.extension === INK_EXT && subjectOf(f) === subject && f.basename.startsWith(iso()) && dayOf(f) === iso()) : null
-  if (today) return plugin.openFile(today)
+  if (today) { await plugin.openFile(today); return }
   await ensureFolder(app, dir)
-  await plugin.openFile(await app.vault.create(freePath(app, dir, nameFor(iso(), subject), INK_EXT), write(emptyDoc())))
+  const f = await app.vault.create(freePath(app, dir, nameFor(iso(), subject), INK_EXT), write(emptyDoc()))
+  await plugin.openFile(f)
+  return f
 }

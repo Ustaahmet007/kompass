@@ -57,7 +57,7 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Mitschreiben
 
-**Mitschreiben** fragt nur nach dem Fach und legt die Mitschrift mit Datum in dessen Ordner. Das Fach, das du sonst um diese Zeit hattest, steht oben. Gibt es heute schon eine, geht es dort weiter. Das **Thema** über der Seite ist freiwillig und wird Teil des Namens.
+**Mitschreiben** fragt nur nach dem Fach und legt die Mitschrift mit Datum in dessen Ordner. Das Fach, das du sonst um diese Zeit hattest, steht oben. Mit einem **Stundenplan** in den Einstellungen (eine Stunde pro Zeile, etwa `Mo 08:00-08:50 Mathe`) fragt es während der Stunde gar nicht mehr. Gibt es heute schon eine, geht es dort weiter. Das **Thema** über der Seite ist freiwillig und wird Teil des Namens.
 
 **Mitschriften** zeigt alles nach Fach und Datum mit Vorschau. Die Suche findet eigene Mitschriften über Fach, Thema und Datum, Goodnotes-Hefte auch über ihren Inhalt.
 

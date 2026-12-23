@@ -251,6 +251,29 @@ const parts = {
       await pg.waitForSelector('.brain-hit:has-text("Spiegel")')
     }
     ok('alte Mitschriften über Datum, Monat, Fach und Thema finden')
+
+    // With a timetable it doesn't ask during a lesson. The clock of the page is set to a day of our choice.
+    const clock = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } } }, t)
+    await pg.evaluate(() => { brain.settings.plan = 'Mi 08:05-08:55 Mathe\nUnsinn\nMi 09:00-10:50 deutsch\nMittwoch 10.50 – 11.40 Sport\nDo 9:00-9:50 Physik' })
+    const starts = async (t) => {
+      await pg.evaluate(() => document.querySelectorAll('.notice').forEach((n) => n.remove()))
+      await clock(t)
+      await cmd('mitschreiben')
+      const asked = await pg.evaluate(() => !!document.querySelector('.brain-pick'))
+      if (asked) { await pg.keyboard.press('Escape'); await pg.waitForSelector('.brain-pick', { state: 'detached' }) }
+      return asked ? 'fragt' : pg.evaluate(() => app.workspace.getActiveFile().path)
+    }
+    for (const [t, want] of [['2026-12-02T08:30', 'Mathe/2026-12-02 Mathe'], ['2026-12-02T08:54', 'Mathe/2026-12-02 Mathe'], ['2026-12-02T08:57', 'Deutsch/2026-12-02 Deutsch'], ['2026-12-02T10:49', 'Deutsch/2026-12-02 Deutsch'], ['2026-12-02T11:00', 'fragt'], ['2026-12-02T07:30', 'fragt'], ['2026-12-03T08:52', 'Physik/2026-12-03 Physik'], ['2026-12-05T09:00', 'fragt']])
+      assert.equal((await starts(t)).replace('.mitschrift', ''), want, t)
+    // The lesson was swapped: one tap, and the note just started is in the other subject.
+    await starts('2026-12-09T09:10')
+    await pg.click('.notice:has-text("Deutsch laut Stundenplan")')
+    await pg.click('.brain-pick button:has-text("Mathe")')
+    await pause(500)
+    const now = await paths()
+    assert(now.includes('Mathe/2026-12-09 Mathe.mitschrift') && !now.some((p) => p.startsWith('Deutsch/2026-12-09')))
+    await pg.evaluate(() => { window.Date = RealDate })
+    ok('mit Stundenplan startet die Mitschrift ohne Nachfrage im richtigen Fach')
   },
 
   async lupe({ pg, ok, shot, cmd, pause, pen }) {

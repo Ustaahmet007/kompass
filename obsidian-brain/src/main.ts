@@ -2,7 +2,7 @@ import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, T
 import { INK_EXT, chooseFile, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { InkView, VIEW_INK, newInk } from './ink'
-import { Lesson, SubjectModal, subjects } from './lessons'
+import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, topicOf } from './lessons'
 import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
 import { SortModal } from './sort'
@@ -25,12 +25,17 @@ interface Settings {
   sort: { list: string[]; undo: [string, string][] }
   /** When which subject was written in, newest last. */
   lessons: Lesson[]
+  /** The timetable, one lesson per line. */
+  plan: string
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [],
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '',
 })
+
+/** pack.mjs can put a timetable here, in a file for one person only. */
+const PLAN = '%%PLAN%%'
 
 /** Everything a version consists of. */
 const PARTS = ['main.js', 'styles.css', 'manifest.json']
@@ -45,6 +50,7 @@ export default class BrainPlugin extends Plugin {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
     this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus } }
     if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
+    if (!this.settings.plan && !PLAN.startsWith('%%')) { this.settings.plan = PLAN; await this.saveSettings() }
     this.pdf = new PdfIndex(this.app, `${this.home}/pdf-index.json`)
 
     this.applyLook()
@@ -185,10 +191,22 @@ export default class BrainPlugin extends Plugin {
     if (!(l.view instanceof UniverseView)) await l.setViewState({ type: VIEW_UNIVERSE, active: true })
     await workspace.revealLeaf(l)
   }
-  /** One tap for the subject, and the note is in the right place. Without subjects it starts right away. */
-  ink() {
-    if (!subjects(this.app).length) return newInk(this, '')
-    new SubjectModal(this, 'Welches Fach?', (s) => void newInk(this, s, true)).open()
+  /** During a lesson of the timetable it starts right away in that subject, otherwise it takes one tap. */
+  async ink(subject?: string | null) {
+    const all = subjects(this.app)
+    if (!all.length) return void (await newInk(this, ''))
+    if (subject) return void (await newInk(this, subject, true))
+    const planned = lessonAt(readPlan(this.settings.plan))?.subject.toLowerCase()
+    const now = all.find((s) => s.toLowerCase() === planned)
+    if (!now) return new SubjectModal(this, 'Welches Fach?', (s) => void newInk(this, s, true)).open()
+    const fresh = await newInk(this, now, true)
+    const note = new Notice('', 8000)
+    note.messageEl.setText(`${now} laut Stundenplan. Tipp hier für ein anderes Fach.`)
+    note.messageEl.onclick = () => new SubjectModal(this, 'Welches Fach?', (s) => {
+      // A note that was only just started moves along. One from earlier today stays where it is.
+      if (fresh) void fileNote(this.app, fresh, s, topicOf(fresh))
+      else void newInk(this, s, true)
+    }).open()
   }
   async diary() {
     const path = diaryPath()
@@ -279,6 +297,8 @@ class BrainSettings extends PluginSettingTab {
       d.setValue(s.model).onChange(async (v) => { s.model = v; await p.saveSettings() })
     })
     const used = s.usage.month === iso().slice(0, 7) ? s.usage.usd : 0
+    new Setting(el).setName('Stundenplan').setDesc('Eine Stunde pro Zeile, das Fach heißt wie sein Ordner. Zum Beispiel: Mo 08:00-08:50 Mathe')
+      .addTextArea((t) => { t.inputEl.addClass('brain-plan'); t.setValue(s.plan).onChange(async (v) => { s.plan = v; await p.saveSettings() }) })
     new Setting(el).setName('Monatslimit in Dollar').setDesc(`Diesen Monat ungefähr ${used.toFixed(2)} $ verbraucht. Beim Limit stoppt Claude.`)
       .addText((t) => t.setValue(String(s.budget)).onChange(async (v) => { const n = Number(v.replace(',', '.')); if (n >= 0 && v.trim()) { s.budget = n; await p.saveSettings() } }))
     new Setting(el).setName('Weltraum-Farben für ganz Obsidian').setDesc('Schaltet Obsidian auf Dunkel.')

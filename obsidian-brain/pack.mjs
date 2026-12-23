@@ -16,3 +16,12 @@ execFileSync('zip', ['-qrX', 'Brain.zip', 'Brain'], { cwd: 'dist' })
 rmSync('dist/Brain', { recursive: true })
 // Not a second vault as a ZIP: moved over the old one, it could replace all notes.
 writeFileSync(`dist/Brain-Update-${version}.json`, JSON.stringify({ id, files: Object.fromEntries(files.map((f) => [f, readFileSync(f, 'utf8')])) }))
+
+// "node pack.mjs stundenplan.txt" also makes an update that brings a timetable along. It is meant for one person and stays out of git.
+if (process.argv[2]) {
+  const parts = Object.fromEntries(files.map((f) => [f, readFileSync(f, 'utf8')]))
+  if (!parts['main.js'].includes('"%%PLAN%%"')) throw new Error('Platz für den Stundenplan fehlt')
+  parts['main.js'] = parts['main.js'].replaceAll('"%%PLAN%%"', () => JSON.stringify(readFileSync(process.argv[2], 'utf8').trim()))
+  mkdirSync('privat', { recursive: true })
+  writeFileSync(`privat/Brain-Update-${version}.json`, JSON.stringify({ id, files: parts }))
+}

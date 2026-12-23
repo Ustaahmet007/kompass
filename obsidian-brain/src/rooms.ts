@@ -3,7 +3,7 @@ import {
   Card, INK_EXT, Task, addDays, addTask, cards, daysUntil, diaryPath, ensureFolder, finishTask, hash, isExam, iso, links, noSwipe, notesOf, openTasks, pad, parseIso, projects, relDays, topFolder,
 } from './data'
 import { Hit, search } from './search'
-import { SubjectModal, dayOf, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
+import { SubjectModal, dayOf, nextLesson, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
 import { preview } from './ink'
 import { fitCanvas } from './universe'
 import type BrainPlugin from './main'
@@ -204,6 +204,8 @@ export class RoomView extends ItemView {
       if (fn) x.onclick = fn
     }
     fact('Nächster Test', exam?.text ?? 'keiner eingetragen', exam ? relDays(daysUntil(exam.due!)) : '', exam && (() => this.show(exam.file, exam.line)))
+    const next = nextLesson(readPlan(plugin.settings.plan))
+    if (next) fact('Nächste Stunde', next.subject, `${pad(Math.floor(next.from / 60))}:${pad(next.from % 60)}`)
     const diary = app.vault.getAbstractFileByPath(diaryPath())
     fact('Tagebuch', diary ? 'geschrieben' : 'heute noch leer', '', () => plugin.diary())
 
@@ -342,7 +344,7 @@ export class RoomView extends ItemView {
     if (this.subject && !names.includes(this.subject)) this.subject = null
     const chips = this.body.createDiv('brain-chips left')
     const plus = chips.createEl('button', { cls: 'main', text: 'Mitschreiben' })
-    plus.onclick = () => void plugin.ink()
+    plus.onclick = () => void plugin.ink(this.subject)
     for (const s of [null, ...names]) {
       const b = chips.createEl('button', { text: s ?? 'Alle', cls: s === this.subject ? 'on' : '' })
       b.onclick = () => { this.subject = s; this.draw() }
