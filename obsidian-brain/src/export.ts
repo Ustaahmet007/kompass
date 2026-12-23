@@ -2,11 +2,12 @@
 import { App, Modal, Notice, Setting, TFile } from 'obsidian'
 import {
   LineCapStyle, LineJoinStyle, PDFDocument, PDFImage, PDFOperator, PDFPage, appendBezierCurve, concatTransformationMatrix, lineTo, moveTo, popGraphicsState, pushGraphicsState,
-  setGraphicsState, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke,
+  StandardFonts, beginText, drawObject, endText, setFillingRgbColor, setFontAndSize, setGraphicsState, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, setTextMatrix, showText, stroke,
 } from 'pdf-lib'
 import { EXPORT, INK_EXT, ensureFolder, filesOf, freePath, iso, sourceOf } from './data'
 import { openPdf, pdfPage } from './pdf'
-import { Page, Paper, Stroke, W, penWidth, read } from './strokes'
+import { Page, Paper, Stroke, Text, W, penWidth, read } from './strokes'
+import { BASE, LINE, drawTexts, heightOf, linesOf } from './text'
 import type BrainPlugin from './main'
 
 const A4_WIDTH = 595.28
@@ -33,6 +34,24 @@ function strokeOps(s: Stroke): PDFOperator[] {
     y = ey
   }
   return [...out, stroke()]
+}
+/** Typed text stays text. Signs the built-in font of PDFs doesn't have, like Ω, come as a picture. */
+async function textOps(out: PDFDocument, to: PDFPage, t: Text): Promise<PDFOperator[]> {
+  const font = await out.embedFont(t.b ? StandardFonts.HelveticaBold : StandardFonts.Helvetica)
+  try {
+    const rows = linesOf(t).map((l) => font.encodeText(l)), name = to.node.newFontDictionary(font.name, font.ref)
+    return [beginText(), setFillingRgbColor(...rgb(t.c)), setFontAndSize(name, t.z), ...rows.flatMap((r, i) => [setTextMatrix(1, 0, 0, -1, t.x, num(t.y + (i * LINE + BASE) * t.z)), showText(r)]), endText()]
+  } catch {
+    const c = document.createElement('canvas'), k = 3, w = t.w + t.z, h = heightOf(t) + t.z * 0.3
+    c.width = Math.ceil(w * k)
+    c.height = Math.ceil(h * k)
+    const g = c.getContext('2d')!
+    g.setTransform(k, 0, 0, k, -t.x * k, -t.y * k)
+    drawTexts(g, [t], (x) => x)
+    const img = await out.embedPng(c.toDataURL('image/png'))
+    c.width = c.height = 0
+    return [pushGraphicsState(), concatTransformationMatrix(num(w), 0, 0, -num(h), t.x, num(t.y + h)), drawObject(to.node.newXObject('BrainText', img.ref)), popGraphicsState()]
+  }
 }
 function paperOps(paper: Paper, h: number): PDFOperator[] {
   const out: PDFOperator[] = [setStrokingRgbColor(0.82, 0.86, 0.91), setLineWidth(1)]
@@ -116,10 +135,13 @@ async function addPage(app: App, out: PDFDocument, page: Page, paper: Paper, src
       to.drawImage(img, { x: 0, y: 0, width: A4_WIDTH, height })
     }
   }
+  const texts: PDFOperator[] = []
+  for (const t of page.x ?? []) texts.push(...(await textOps(out, to, t)))
   const see = page.s.some((s) => s.t === 'marker') ? to.node.newExtGState('BrainMarker', out.context.obj({ Type: 'ExtGState', CA: 0.38 })) : null
   to.pushOperators(
     pushGraphicsState(), concatTransformationMatrix(...(matrix as [number, number, number, number, number, number])), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round),
     ...(page.bg ? [] : paperOps(paper, page.h)),
+    ...texts,
     ...page.s.flatMap((s) => (s.t === 'marker' ? [pushGraphicsState(), setGraphicsState(see!), ...strokeOps(s), popGraphicsState()] : strokeOps(s))),
     popGraphicsState(),
   )

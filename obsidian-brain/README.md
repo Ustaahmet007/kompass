@@ -96,6 +96,11 @@ Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
 **Mitschriften** zeigt alles nach Fach und Datum mit Vorschau. Die Suche findet eigene Mitschriften über Fach, Thema und Datum, Goodnotes-Hefte auch über ihren Inhalt.
 
 - Der Stift schreibt, ein Finger scrollt, zwei Finger zoomen. Ohne Stift: oben auf die Hand tippen, dann schreibt der Finger.
+- **Radierer:** „Genau" nimmt nur weg, was er berührt, „Ganzer Strich" den ganzen Strich. Drei Größen.
+- **Formen:** Linie, Kreis, Rechteck oder Dreieck zeichnen und den Stift am Ende kurz ruhig halten, dann wird daraus eine saubere Form. Ohne abzusetzen lässt sie sich noch größer ziehen.
+- **Eigene Stifte:** Tipp auf den gewählten Stift, um Farbe und Stärke zu ändern, oder auf das Plus für einen neuen.
+- **Text:** mit dem „T" auf die Seite tippen und schreiben. Die Suche findet ihn.
+- **Alle Seiten:** ansehen, mit Halten und Ziehen umsortieren, kopieren, einfügen, löschen.
 - **Lasso:** etwas einkreisen, dann verschieben, am blauen Punkt größer ziehen, kopieren oder löschen. Ein Tipp nimmt einen einzelnen Strich. Kopiertes lässt sich auch in eine andere Mitschrift einfügen.
 - **Darauf schreiben** steht oben bei jeder PDF und in den Mitschriften. Die PDF selbst bleibt, wie sie ist.
 - Die Liste mit dem Plus trägt eine Hausübung oder einen Test für dieses Fach ein.

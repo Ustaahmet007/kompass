@@ -14,7 +14,10 @@ export interface Stroke {
 }
 /** The width follows the pressure, in steps that let neighbours share a path. */
 export const penWidth = (s: Stroke, pressure: number) => Math.max(0.5, Math.round(s.w * (0.4 + pressure) * 4) / 4)
-export interface Page { h: number; bg?: { file: string; page?: number }; s: Stroke[] }
+/** Typed text: where it starts, how wide it may get, colour, size, bold. Never changed, only replaced. */
+export interface Text { x: number; y: number; w: number; c: string; z: number; b?: boolean; t: string }
+export interface Page { h: number; bg?: { file: string; page?: number }; s: Stroke[]; x?: Text[] }
+export const used = (p: Page) => !!(p.s.length || p.x?.length)
 export interface Doc { v: 1; paper: Paper; dark: boolean; pages: Page[]; text?: string }
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -56,7 +59,7 @@ export function unpack(s: string) {
 export function write(d: Doc) {
   return JSON.stringify({
     ...d,
-    pages: d.pages.map((page) => ({ ...page, s: page.s.map((s) => ({ t: s.t, c: s.c, w: s.w, p: (s.packed ??= pack(s.p)) })) })),
+    pages: d.pages.map((page) => ({ ...page, x: page.x?.some((t) => t.t.trim()) ? page.x.filter((t) => t.t.trim()) : undefined, s: page.s.map((s) => ({ t: s.t, c: s.c, w: s.w, p: (s.packed ??= pack(s.p)) })) })),
   })
 }
 /** Throws when the file is damaged or was written by a newer version. */

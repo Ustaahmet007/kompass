@@ -73,11 +73,14 @@ exports.start = async (name, zip) => {
       shot: (n) => pg.screenshot({ path: path.join(__dirname, 'out', `${n}.png`) }),
       cmd: async (id) => { await pg.evaluate((id) => app.commands.executeCommandById(`brain-zentrale:${id}`), id); await exports.pause(500) },
       touch: (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }),
-      pen: async (pts, pointerType = 'pen') => {
+      /** With `hold` the pencil rests at the end for so long, and then goes on to `then`. */
+      pen: async (pts, pointerType = 'pen', hold = 0, then = []) => {
         const ev = (type, [x, y], i) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType, force: 0.25 + 0.5 * Math.abs(Math.sin(i / 8)) })
         await ev('mousePressed', pts[0], 0)
         for (let i = 1; i < pts.length; i++) await ev('mouseMoved', pts[i], i)
-        await ev('mouseReleased', pts.at(-1), 0)
+        if (hold) await exports.pause(hold)
+        for (const p of then) await ev('mouseMoved', p, 1)
+        await ev('mouseReleased', then.at(-1) ?? pts.at(-1), 0)
       },
     }
   } catch (e) {

@@ -4,7 +4,7 @@ import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { BackupModal, PdfModal } from './export'
 import { TaskModal } from './form'
 import { AddModal } from './add'
-import { InkView, VIEW_INK, inkView, newInk, writeOn } from './ink'
+import { InkSettings, InkView, VIEW_INK, inkDefaults, inkView, newInk, writeOn } from './ink'
 import { Content, replan } from './plan'
 import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, topicOf } from './lessons'
 import { MAIN, ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
@@ -22,6 +22,7 @@ interface Settings {
   look: boolean
   usage: { month: string; usd: number }
   universe: UniverseSettings
+  ink: InkSettings
   chat: { role: 'user' | 'assistant'; text: string; done?: string[] }[]
   recent: string[]
   cards: Record<string, { box: number; due: string }>
@@ -41,7 +42,7 @@ interface Settings {
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, backup: '',
+  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, backup: '',
 })
 
 /** pack.mjs can put a timetable here, in a file for one person only. */

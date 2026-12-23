@@ -1,5 +1,6 @@
 import { App, TFile } from 'obsidian'
 import { INK_EXT, filesOf } from './data'
+import type { Page } from './strokes'
 import { PdfIndex } from './pdf'
 
 /** `pages` are the pages of a PDF on which it was found, `page` is the best of them. */
@@ -10,7 +11,8 @@ export async function textOf(app: App, f: TFile): Promise<string> {
   if (f.extension === 'md') return app.vault.cachedRead(f)
   if (f.extension !== INK_EXT) return ''
   try {
-    return String(JSON.parse(await app.vault.cachedRead(f)).text ?? '')
+    const d = JSON.parse(await app.vault.cachedRead(f))
+    return [d.text, ...(d.pages ?? []).flatMap((p: Page) => (p.x ?? []).map((t) => t.t))].filter(Boolean).join('\n')
   } catch {
     return ''
   }

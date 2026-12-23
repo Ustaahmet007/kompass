@@ -4,8 +4,11 @@ import { ClaudeError, transcribe } from './claude'
 import { openPdf, pdfPage, pdfPart } from './pdf'
 import { PdfModal } from './export'
 import { TaskModal } from './form'
-import { dayOf, file as fileNote, inkFiles, nameFor, subjectOf, topicOf } from './lessons'
-import { Doc, Page, Paper, Stroke, W, penWidth, read, write } from './strokes'
+import { dayOf, file as fileNote, inkFiles, nameFor, subjectOf, tint, topicOf } from './lessons'
+import { Shape, distToSeg, outline, pulled, rub, shapeOf } from './geometry'
+import { PagesModal } from './pages'
+import { FONT, LINE, drawTexts, heightOf, placed } from './text'
+import { Doc, Page, Paper, Stroke, Text, W, penWidth, read, used, write } from './strokes'
 import type BrainPlugin from './main'
 
 export const VIEW_INK = 'brain-ink'
@@ -14,6 +17,26 @@ export const VIEW_INK = 'brain-ink'
 const A4 = 1414
 const COLORS = ['#1b2430', '#1f6feb', '#d92d20', '#12925a', '#b4540a', '#8b3fd9']
 const MARKERS = ['#ffd60a', '#5df2a0', '#ff8fc7', '#6fd3ff']
+const MORE = ['#0d9488', '#db2777', '#eab308', '#6b7280', '#7c4a21', '#4ade80']
+interface Pen { c: string; w: number }
+/** The pens someone put together, and how the other tools are set. */
+export interface InkSettings {
+  pen: Pen[]; marker: Pen[]
+  at: { pen: number; marker: number }
+  /** The eraser takes whole strokes; how far it reaches. */
+  whole: boolean; rub: number
+  /** Holding the pen still at the end makes a clean shape. */
+  shapes: boolean
+  text: { c: string; z: number; b: boolean }
+}
+export const inkDefaults = (): InkSettings => ({
+  pen: [{ c: COLORS[0], w: 4 }, { c: COLORS[1], w: 4 }, { c: COLORS[2], w: 4 }, { c: COLORS[3], w: 4 }, { c: COLORS[0], w: 2.5 }],
+  marker: MARKERS.map((c) => ({ c, w: 26 })),
+  at: { pen: 0, marker: 0 }, whole: false, rub: 14, shapes: true, text: { c: COLORS[0], z: 28, b: false },
+})
+const MOST_PENS = 7
+/** How long the pen has to rest until a shape snaps, in ms. */
+const HOLD = 500
 const newPage = (): Page => ({ h: A4, s: [] })
 const emptyDoc = (): Doc => ({ v: 1, paper: 'liniert', dark: false, pages: [newPage()] })
 
@@ -88,11 +111,6 @@ function drawPaper(g: CanvasRenderingContext2D, paper: Paper, h: number, dark: b
   }
 }
 
-function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
-  const dx = bx - ax, dy = by - ay
-  const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy)
-}
 const hits = (s: Stroke, x: number, y: number, r: number) => {
   const p = s.p
   if (p.length === 3) return Math.hypot(p[0] - x, p[1] - y) < r + s.w / 2
@@ -129,7 +147,7 @@ const shifted = (list: Stroke[], dx: number, dy: number, k = 1, x = 0, y = 0) =>
 /** What was copied with the lasso. It can go into any note. */
 let clip: Stroke[] = []
 
-/** How far around its tip the eraser reaches, in page units. */
+/** How far around its tip a tap of the lasso reaches, in page units. */
 const RUB = 14
 /** The space between the lasso's frame and the strokes in it. */
 const PAD = 12
@@ -149,15 +167,16 @@ export async function preview(app: App, f: TFile, c: HTMLCanvasElement) {
   try {
     const data = await app.vault.cachedRead(f)
     const doc = data.trim() ? read(data) : emptyDoc()
-    const page = doc.pages.find((p) => p.s.length) ?? doc.pages[0]
+    const page = doc.pages.find(used) ?? doc.pages[0]
     c.width = 176
     c.height = 220
     const g = c.getContext('2d')!
     const dark = doc.dark && !page.bg
     // The upper part of the page is enough, and starts where the writing does.
-    const top = Math.max(0, Math.min(page.h - 1250, page.s.reduce((m, s) => { for (let i = 1; i < s.p.length; i += 3) m = Math.min(m, s.p[i]); return m }, Infinity) - 60))
+    const top = Math.max(0, Math.min(page.h - 1250, page.s.reduce((m, s) => { for (let i = 1; i < s.p.length; i += 3) m = Math.min(m, s.p[i]); return m }, Math.min(Infinity, ...(page.x ?? []).map((t) => t.y))) - 60))
     ready(g, c.width / W, 0, Number.isFinite(top) ? top : 0)
     drawPaper(g, 'leer', page.h, dark)
+    drawTexts(g, page.x, (x) => inkColor(x, dark))
     // Thicker than on the page, otherwise the lines would be too thin to see at this size.
     for (const s of page.s) drawStroke(g, s.t === 'pen' ? { ...s, w: s.w * 2 } : s, dark)
   } catch { /* not readable, then there is no picture */ }
@@ -168,12 +187,14 @@ interface Step { undo: () => void; redo: () => void }
 export class InkView extends TextFileView {
   private doc: Doc | null = null
   private broken = false
-  private tool: 'pen' | 'marker' | 'eraser' | 'lasso' = 'pen'
+  private tool: 'pen' | 'marker' | 'eraser' | 'lasso' | 'text' = 'pen'
   /** What the lasso has caught, and its frame on the page. */
   private sel: { page: Page; list: Stroke[]; el: HTMLElement } | null = null
-  private color = COLORS[0]
-  private marker = MARKERS[0]
-  private width = 4
+  /** The text being typed. It is part of the page already, but the page doesn't draw it. */
+  private edit: { page: Page; text: Text; before: Text[] | undefined; el: HTMLElement } | null = null
+  /** The colours and thickness of the pen, below the toolbar. */
+  private panel: HTMLElement | null = null
+  private keep = debounce(() => void this.plugin.saveSettings(), 600, true)
   private zoom = 1
   private finger = false
   private scroller!: HTMLElement
@@ -212,6 +233,9 @@ export class InkView extends TextFileView {
   getViewType() { return VIEW_INK }
   getIcon() { return 'pencil' }
   getDisplayText() { return this.file?.basename ?? 'Mitschrift' }
+  private get set() { return this.plugin.settings.ink }
+  private kind(): 'pen' | 'marker' { return this.tool === 'marker' ? 'marker' : 'pen' }
+  private get now() { const k = this.kind(), l = this.set[k]; return l[Math.min(this.set.at[k], l.length - 1)] }
 
   async onOpen() {
     this.contentEl.empty()
@@ -226,7 +250,7 @@ export class InkView extends TextFileView {
     // iPadOS can end the app soon after it goes to the background, so don't wait for the delayed save.
     this.registerDomEvent(document, 'visibilitychange', () => { if (document.hidden && this.file && this.doc) void this.save() })
     this.registerDomEvent(document, 'keydown', (e) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return
+      if (/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) return
       if (this.app.workspace.getActiveViewOfType(InkView) !== this || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
       e.preventDefault()
       if (e.shiftKey) this.redo()
@@ -254,6 +278,7 @@ export class InkView extends TextFileView {
     const unsaved = (this as unknown as { dirty?: boolean }).dirty || this.writing
     if (!clear && this.doc && (unsaved || !data.trim() || this.mine.has(hash(data)))) return this.requestSave()
     this.clear()
+    if (this.file) tint(this.app, this.contentEl, subjectOf(this.file))
     this.data = data
     this.mine.set(hash(data), Date.now())
     try {
@@ -285,6 +310,7 @@ export class InkView extends TextFileView {
     this.finish = null
     this.writing = null
     this.sel = null
+    this.edit = null
     this.mine.clear()
   }
   /** iPadOS gives canvas memory back late unless the canvas is shrunk first. */
@@ -343,7 +369,7 @@ export class InkView extends TextFileView {
   addPages(pages: Page[]) {
     const old = this.doc!.pages
     // A notebook nothing was written in yet simply starts with the inserted file.
-    const fresh = !!pages[0].bg && old.length === 1 && !old[0].s.length && !old[0].bg
+    const fresh = !!pages[0].bg && old.length === 1 && !used(old[0]) && !old[0].bg
     this.setPages(fresh ? pages : [...old, ...pages])
     this.els[fresh ? 0 : old.length]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -355,6 +381,7 @@ export class InkView extends TextFileView {
   }
   /** Undo brings the old pages back, with everything written on them. */
   private setPages(after: Page[]) {
+    this.typed()
     const doc = this.doc!, before = doc.pages
     const use = (pages: Page[]) => {
       doc.pages = pages
@@ -467,6 +494,7 @@ export class InkView extends TextFileView {
     // Of a PDF there is only the part, of a picture always all of it.
     if (bg && part && page.bg?.page) g.drawImage(bg, part.x, part.y, part.w, part.h)
     else if (bg) g.drawImage(bg, 0, 0, W, page.h)
+    drawTexts(g, this.edit?.page === page ? page.x?.filter((t) => t !== this.edit!.text) : page.x, (x) => inkColor(x, dark))
     for (const s of page.s) drawStroke(g, s, dark)
     const w = this.writing
     if (w?.page === page && w.s.t === 'pen') drawStroke(g, w.s, dark)
@@ -522,9 +550,12 @@ export class InkView extends TextFileView {
     let rect: DOMRect
     let from: number[] | null = null
     /** Set while the lasso draws, moves or resizes. */
+    /** Rests the pen, the shape snaps. From then on moving changes the shape instead of writing. */
+    let hold = 0
+    let still: number[] = []
+    let shape: { is: Shape; from: number[]; f: number } | null = null
     let grab: { move: (x: number, y: number) => void; end: (keep: boolean) => void } | null = null
     const ring = createDiv('brain-ink-rub')
-    ring.style.width = `${(RUB * 2 * 100) / W}%`
     const over = live.getContext('2d')!
     /** Where the stroke being written appears: on the page, and on the sharp part if there is one. */
     let inks: CanvasRenderingContext2D[] = []
@@ -533,18 +564,17 @@ export class InkView extends TextFileView {
     const dark = () => this.doc!.dark && !page.bg
     const pos = (e: PointerEvent) => [((e.clientX - rect.left) / rect.width) * W, ((e.clientY - rect.top) / rect.height) * page.h]
     const erase = (e: PointerEvent) => {
-      const [x, y] = pos(e)
+      const [x, y] = pos(e), { whole, rub: r } = this.set
+      ring.style.width = `${(r * 2 * 100) / W}%`
       // The ring shows where the eraser is, and that it is the eraser.
       if (ring.parentElement !== el) el.append(ring)
       ring.style.left = `${(x / W) * 100}%`
       ring.style.top = `${(y / page.h) * 100}%`
       // A quick swipe reports few points, so the way between them counts too.
       const [fx, fy] = from ?? [x, y]
-      const n = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / RUB))
-      const way = Array.from({ length: n }, (_, i) => [x + ((fx - x) * i) / n, y + ((fy - y) * i) / n])
       from = [x, y]
-      const next = page.s.filter((s) => !way.some(([a, b]) => hits(s, a, b, RUB)))
-      if (next.length === page.s.length) return
+      const next = page.s.flatMap((s) => { const rest = rub(s, fx, fy, x, y, r); return whole && rest[0] !== s ? [] : rest })
+      if (next.length === page.s.length && next.every((s, i) => s === page.s[i])) return
       page.s = next
       erased = true
       repaint()
@@ -598,9 +628,34 @@ export class InkView extends TextFileView {
         },
       }
     }
+    /** The stroke as a whole looks different now. */
+    const redraw = () => {
+      if (stroke!.t === 'pen') return repaint()
+      over.clearRect(0, 0, W, page.h)
+      segments(over, stroke!, 3)
+    }
+    const rest = () => {
+      if (!stroke || shape) return
+      const is = shapeOf(stroke.p)
+      if (!is) return
+      const p = stroke.p, f = p.reduce((n, v, i) => (i % 3 === 2 ? n + v : n), 0) / (p.length / 3)
+      shape = { is, from: still, f: Math.round(f * 31) / 31 }
+      stroke.p = outline(is, shape.f)
+      redraw()
+    }
     const add = (e: PointerEvent) => {
       const s = stroke!
       const [x, y] = pos(e)
+      if (shape) {
+        s.p = outline(pulled(shape.is, shape.from as [number, number], [x, y]), shape.f)
+        return redraw()
+      }
+      // A resting pencil still trembles a little.
+      if (this.set.shapes && (!still.length || Math.hypot(x - still[0], y - still[1]) * rect.width > 5 * W)) {
+        still = [x, y]
+        window.clearTimeout(hold)
+        hold = window.setTimeout(rest, HOLD)
+      }
       const n = s.p.length
       if (n && Math.hypot(x - s.p[n - 3], y - s.p[n - 2]) < 1) return
       const pr = e.pointerType === 'pen' && e.pressure ? e.pressure : 0.5
@@ -611,6 +666,9 @@ export class InkView extends TextFileView {
     const end = (keep: boolean) => {
       if (id === null) return
       id = null
+      window.clearTimeout(hold)
+      still = []
+      shape = null
       this.abort = this.finish = null
       from = null
       ring.remove()
@@ -631,7 +689,19 @@ export class InkView extends TextFileView {
       erased = false
     }
 
+    el.addEventListener('click', (e) => {
+      if (this.tool !== 'text' || (e.target as HTMLElement).closest('.brain-ink-text')) return
+      const was = this.edit, typed = !!was?.text.t.trim()
+      this.typed()
+      if (typed) return // this tap only ended the text before
+      rect = el.getBoundingClientRect()
+      const [x, y] = pos(e as PointerEvent)
+      const hit = [...(page.x ?? [])].reverse().find((t) => x > t.x - 8 && x < t.x + t.w + 8 && y > t.y - 6 && y < t.y + heightOf(t) + 6)
+      this.type(page, hit ?? null, x, y)
+    })
     el.addEventListener('pointerdown', (e) => {
+      if (this.tool === 'text') return
+      if (this.panel) this.closePanel()
       if (this.abort) {
         // A finger was writing. A second one means scrolling or zooming, and the pencil always wins over the hand.
         this.multi = e.pointerType === 'touch'
@@ -661,7 +731,7 @@ export class InkView extends TextFileView {
         return
       }
       const marker = this.tool === 'marker'
-      stroke = { t: marker ? 'marker' : 'pen', c: marker ? this.marker : this.color, w: marker ? 26 : this.width, p: [] }
+      stroke = { t: marker ? 'marker' : 'pen', c: this.now.c, w: this.now.w, p: [] }
       this.writing = { page, s: stroke }
       const part = this.sharp.get(this.els.indexOf(el))
       const c = base()
@@ -740,6 +810,88 @@ export class InkView extends TextFileView {
     this.change(page, [...page.s, ...now])
     this.select(page, now)
   }
+  // ---------- typed text ----------
+  /** Opens a text for typing, or starts a new one at x and y. */
+  private type(page: Page, old: Text | null, x = 0, y = 0) {
+    const el = this.els[this.doc!.pages.indexOf(page)], before = page.x, { c, z, b } = this.set.text
+    const text: Text = old ? { ...old } : { ...placed(x, y, z, page.h), c, z, b, t: '' }
+    page.x = old ? before!.map((t) => (t === old ? text : t)) : [...(before ?? []), text]
+    const box = el.createDiv('brain-ink-text'), field = box.createDiv('field')
+    const area = field.createEl('textarea', { attr: { rows: '1', 'aria-label': 'Text', placeholder: 'Text' } })
+    area.value = text.t
+    this.edit = { page, text, before, el: box }
+    if (old) this.set.text = { c: old.c, z: old.z, b: !!old.b }
+    area.oninput = () => { text.t = area.value; this.styleText(); this.requestSave() }
+    area.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.typed() } }
+    const handle = (cls: string, icon: string, label: string, move: (dx: number, dy: number, s: Text) => void) => {
+      const h = box.createDiv({ cls, attr: { 'aria-label': label } })
+      setIcon(h, icon)
+      h.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation() }, { passive: false })
+      h.onpointerdown = (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        h.setPointerCapture(e.pointerId)
+        const s = { ...text }, k = W / el.getBoundingClientRect().width
+        h.onpointermove = (m) => { move((m.clientX - e.clientX) * k, (m.clientY - e.clientY) * k, s); this.styleText(); this.requestSave() }
+        h.onpointerup = h.onpointercancel = () => { h.onpointermove = null }
+      }
+    }
+    handle('grip', 'move', 'Text verschieben', (dx, dy, s) => {
+      text.x = Math.round(Math.max(0, Math.min(W - 60, s.x + dx)))
+      text.y = Math.round(Math.max(0, Math.min(page.h - text.z, s.y + dy)))
+    })
+    handle('size', 'move-horizontal', 'Breite ändern', (dx, _, s) => { text.w = Math.round(Math.max(60, Math.min(W - s.x, s.w + dx))) })
+    this.styleText()
+    void this.paint(this.els.indexOf(el))
+    this.renderBar()
+    area.focus()
+  }
+  /** The field looks exactly like the text on the page will. Sizes are parts of the page's width, so zooming works. */
+  private styleText() {
+    const e = this.edit
+    if (!e) return
+    const { x, y, w, z, b, c, t } = e.text, s = e.el.style
+    s.left = `${(x / W) * 100}%`
+    s.top = `${(y / e.page.h) * 100}%`
+    s.width = `${(w / W) * 100}%`
+    s.font = `${b ? 'bold ' : ''}${(z / W) * 100}cqw/${LINE} ${FONT}`
+    s.color = inkColor(c, this.doc!.dark && !e.page.bg)
+    e.el.querySelector<HTMLElement>('.field')!.dataset.text = `${t}\u200b`
+  }
+  /** Ends typing. A text without letters goes away. */
+  private typed() {
+    const e = this.edit
+    if (!e) return
+    this.edit = null
+    e.el.remove()
+    const { page, text, before } = e, old = before?.find((t) => !page.x!.includes(t))
+    if (!text.t.trim()) page.x = page.x!.filter((t) => t !== text)
+    if ((old && JSON.stringify(old) === JSON.stringify(text)) || (!old && !text.t.trim())) page.x = before
+    const now = page.x, use = (l: Text[] | undefined) => { page.x = l; void this.paint(this.doc!.pages.indexOf(page)) }
+    use(now)
+    if (now !== before) this.did({ undo: () => use(before), redo: () => use(now) })
+    else this.renderBar()
+  }
+
+  /** All pages at a glance. */
+  private overview() {
+    this.typed()
+    if (!this.doc) return
+    new PagesModal(this.app, {
+      list: () => this.doc?.pages ?? [],
+      set: (p) => this.setPages(p),
+      current: () => this.current(),
+      go: (n) => this.goTo(n + 1),
+      blank: newPage,
+      draw: async (page, c, width) => {
+        const bg = page.bg ? await (page.bg.page ? this.pdf(page.bg.file).then((d) => pdfPage(d, page.bg!.page!, width)) : this.background(page.bg, width)).catch(() => null) : null
+        if (!this.doc) return
+        c.width = width
+        c.height = Math.round((width * page.h) / W)
+        this.drawPage(c, page, bg)
+      },
+    }).open()
+  }
   /** Scrolls to page n, or to the one that shows page n of this PDF. */
   goTo(n: number, pdf?: string) {
     const i = pdf ? this.doc?.pages.findIndex((p) => p.bg?.file === pdf && p.bg.page === n) ?? -1 : n - 1
@@ -759,6 +911,8 @@ export class InkView extends TextFileView {
     const resting = () => performance.now() - this.lastPen < 400
     el.addEventListener('touchstart', (e) => {
       const onPage = (e.target as HTMLElement).closest('.brain-ink-page')
+      // For typing, a tap has to stay a tap, whether finger or pencil.
+      if (this.tool === 'text' && e.touches.length < 2) return
       if (stylusIn(e.touches) || resting()) {
         last = null
         if (onPage && e.cancelable) e.preventDefault()
@@ -772,6 +926,7 @@ export class InkView extends TextFileView {
       }
     }, { passive: false })
     el.addEventListener('touchmove', (e) => {
+      if (this.tool === 'text' && !last) return
       if (stylusIn(e.touches) || resting()) {
         if (e.cancelable) e.preventDefault()
       } else if (last && e.touches.length === 2) {
@@ -808,6 +963,7 @@ export class InkView extends TextFileView {
 
   // ---------- toolbar ----------
   private step(from: 'undoStack' | 'redoStack', to: 'undoStack' | 'redoStack', way: keyof Step) {
+    this.typed()
     const s = this[from].pop()
     if (!s) return
     if (this.sel) this.select(this.sel.page, [], false)
@@ -818,11 +974,51 @@ export class InkView extends TextFileView {
   private undo() { this.step('undoStack', 'redoStack', 'undo') }
   private redo() { this.step('redoStack', 'undoStack', 'redo') }
 
+  private closePanel() { this.panel?.remove(); this.panel = null; this.renderBar() }
+  /** The colour and thickness of the chosen pen. Every change belongs to that pen from now on. */
+  private openPanel() {
+    this.panel?.remove()
+    const kind = this.kind(), marker = kind === 'marker', list = this.set[kind], pen = this.now, dark = !!this.doc?.dark
+    const p = (this.panel = noSwipe(this.contentEl.createDiv('brain-ink-panel')))
+    const change = () => { this.keep(); this.renderBar(); look() }
+    const top = p.createDiv('top'), line = top.createDiv('line')
+    const done = top.createEl('button', { cls: 'brain-btn main', text: 'Fertig' })
+    done.onclick = () => this.closePanel()
+    const colors = p.createDiv('colors')
+    for (const c of marker ? [...MARKERS, '#ffb347', '#c9a7ff'] : [...COLORS, ...MORE]) {
+      const b = colors.createEl('button', { cls: 'brain-swatch', attr: { 'aria-label': 'Farbe', 'data-c': c } })
+      b.style.setProperty('--c', inkColor(c, dark))
+      b.onclick = () => { pen.c = c; change() }
+    }
+    const own = colors.createEl('label', { cls: 'own', attr: { 'aria-label': 'Eigene Farbe' } })
+    own.createSpan({ text: 'Eigene' })
+    const pick = own.createEl('input', { type: 'color', value: pen.c })
+    pick.oninput = () => { pen.c = pick.value; change() }
+    const wide = p.createDiv('wide')
+    wide.createSpan({ text: 'Stärke' })
+    const slide = wide.createEl('input', { type: 'range', attr: { min: marker ? '10' : '1', max: marker ? '60' : '14', step: marker ? '2' : '0.5', 'aria-label': 'Strichstärke' } })
+    slide.value = String(pen.w)
+    slide.oninput = () => { pen.w = Number(slide.value); change() }
+    if (list.length > 1) {
+      const off = p.createEl('button', { cls: 'brain-btn', text: 'Stift entfernen' })
+      off.onclick = () => { list.remove(pen); this.set.at[kind] = 0; this.keep(); this.closePanel() }
+    }
+    const look = () => {
+      line.style.cssText = `--c:${inkColor(pen.c, dark)};height:${pen.w}px;opacity:${marker ? 0.6 : 1}`
+      for (const b of Array.from(colors.querySelectorAll<HTMLElement>('.brain-swatch'))) b.toggleClass('on', b.dataset.c === pen.c)
+      own.toggleClass('on', !colors.querySelector('.brain-swatch.on'))
+      own.style.setProperty('--c', pen.c)
+    }
+    look()
+  }
+
   private renderBar() {
-    const b = this.bar
+    const b = this.bar, was = b.scrollLeft
     b.empty()
+    const group = (cls = '') => b.createDiv(`brain-ink-group ${cls}`)
+    let g = group()
     const btn = (icon: string, label: string, on: boolean, fn: (e: MouseEvent) => void, off = false) => {
-      const el = b.createEl('button', { cls: `brain-tool${on ? ' on' : ''}`, attr: { 'aria-label': label } })
+      const el = g.createEl('button', { cls: `brain-tool${on ? ' on' : ''}`, attr: { 'aria-label': label } })
       setIcon(el, icon)
       el.disabled = off
       el.onclick = fn
@@ -831,7 +1027,10 @@ export class InkView extends TextFileView {
     const pick = (t: typeof this.tool) => () => {
       this.finish?.() // the iPad may not have reported that the last stroke ended
       if (this.tool === t) return
+      this.typed()
       this.tool = t
+      this.panel?.remove()
+      this.panel = null
       if (this.sel) this.select(this.sel.page, [], false)
       this.renderBar()
     }
@@ -840,37 +1039,82 @@ export class InkView extends TextFileView {
     btn('highlighter', 'Textmarker', this.tool === 'marker', pick('marker')).onpointerdown = pick('marker')
     btn('eraser', 'Radierer', this.tool === 'eraser', pick('eraser')).onpointerdown = pick('eraser')
     btn('lasso', 'Lasso', this.tool === 'lasso', pick('lasso')).onpointerdown = pick('lasso')
-    b.createDiv('brain-sep')
+    btn('type', 'Text', this.tool === 'text', pick('text')).onpointerdown = pick('text')
+
+    g = group('for')
+    const act = (icon: string, text: string, off: boolean, fn: () => void, on = false) => {
+      const x = g.createEl('button', { cls: `brain-act${on ? ' on' : ''}` })
+      if (icon) setIcon(x.createSpan(), icon)
+      x.createSpan({ text })
+      x.disabled = off
+      x.onclick = fn
+    }
     if (this.tool === 'lasso') {
-      const act = (icon: string, text: string, off: boolean, fn: () => void) => {
-        const x = b.createEl('button', { cls: 'brain-act' })
-        setIcon(x.createSpan(), icon)
-        x.createSpan({ text })
-        x.disabled = off
-        x.onclick = fn
-      }
       act('copy', 'Kopieren', !this.sel, () => { clip = this.sel!.list; this.renderBar() })
       act('scissors', 'Ausschneiden', !this.sel, () => this.cut(true))
       act('clipboard-paste', 'Einfügen', !clip.length, () => this.paste())
       act('trash', 'Löschen', !this.sel, () => this.cut(false))
-      b.createDiv('brain-sep')
-    } else if (this.tool !== 'eraser') {
-      const marker = this.tool === 'marker'
-      for (const c of marker ? MARKERS : COLORS) {
-        const s = b.createEl('button', { cls: `brain-swatch${c === (marker ? this.marker : this.color) ? ' on' : ''}`, attr: { 'aria-label': 'Farbe' } })
+    } else if (this.tool === 'eraser') {
+      const mode = (whole: boolean) => () => { this.set.whole = whole; this.keep(); this.renderBar() }
+      act('', 'Genau', false, mode(false), !this.set.whole)
+      act('', 'Ganzer Strich', false, mode(true), this.set.whole)
+      for (const [r, name] of [[7, 'klein'], [14, 'mittel'], [28, 'groß']] as const) {
+        const s = g.createEl('button', { cls: `brain-rub${r === this.set.rub ? ' on' : ''}`, attr: { 'aria-label': `Radierer ${name}` } })
+        s.createDiv().style.width = `${8 + r * 0.7}px`
+        s.onclick = () => { this.set.rub = r; this.keep(); this.renderBar() }
+      }
+    } else if (this.tool === 'text') {
+      const t = this.set.text
+      const change = (to: Partial<typeof t>) => () => {
+        this.set.text = { ...t, ...to }
+        this.keep()
+        if (this.edit) { Object.assign(this.edit.text, to); this.styleText(); this.requestSave(); this.edit.el.querySelector('textarea')?.focus() }
+        this.renderBar()
+      }
+      for (const [z, name] of [[20, 'klein'], [28, 'mittel'], [42, 'groß']] as const) {
+        const s = g.createEl('button', { cls: `brain-letter${z === t.z ? ' on' : ''}`, text: 'A', attr: { 'aria-label': `Text ${name}` } })
+        s.style.fontSize = `${10 + z / 3}px`
+        s.onclick = change({ z })
+      }
+      btn('bold', 'Fett', t.b, change({ b: !t.b }))
+      for (const c of COLORS) {
+        const s = g.createEl('button', { cls: `brain-swatch${c === t.c ? ' on' : ''}`, attr: { 'aria-label': 'Farbe' } })
         s.style.setProperty('--c', inkColor(c, !!this.doc?.dark))
-        s.onclick = () => { if (marker) this.marker = c; else this.color = c; this.renderBar() }
+        s.onclick = change({ c })
       }
-      if (!marker) for (const w of [2.5, 4, 7]) {
-        const s = b.createEl('button', { cls: `brain-width${w === this.width ? ' on' : ''}`, attr: { 'aria-label': 'Strichstärke' } })
-        s.createDiv().style.height = `${w}px`
-        s.onclick = () => { this.width = w; this.renderBar() }
+      if (this.edit) {
+        act('check', 'Fertig', false, () => this.typed())
+        btn('trash', 'Text löschen', false, () => { this.edit!.text.t = ''; this.typed() })
       }
-      b.createDiv('brain-sep')
+    } else {
+      const kind = this.kind(), list = this.set[kind], at = list.indexOf(this.now)
+      list.forEach((pen, i) => {
+        const s = g.createEl('button', { cls: `brain-pen${i === at ? ' on' : ''}`, attr: { 'aria-label': i === at ? 'Farbe und Stärke ändern' : `Stift ${i + 1}` } })
+        s.style.setProperty('--c', inkColor(pen.c, !!this.doc?.dark))
+        // Thin and thick can be told apart at a glance.
+        s.createDiv().style.width = `${kind === 'marker' ? 14 + pen.w / 5 : 9 + pen.w * 1.6}px`
+        s.onclick = () => {
+          if (i === at) return this.panel ? this.closePanel() : this.openPanel()
+          this.set.at[kind] = i
+          this.keep()
+          this.renderBar()
+          if (this.panel) this.openPanel()
+        }
+      })
+      if (list.length < MOST_PENS) btn('plus', 'Neuer Stift', false, () => {
+        this.set.at[kind] = list.push({ ...this.now }) - 1
+        this.keep()
+        this.renderBar()
+        this.openPanel()
+      })
     }
+
+    g = group()
     btn('undo-2', 'Rückgängig', false, () => this.undo(), !this.undoStack.length)
     btn('redo-2', 'Wiederholen', false, () => this.redo(), !this.redoStack.length)
     b.createDiv('brain-grow')
+    g = group()
+    btn('layout-grid', 'Alle Seiten', false, () => this.overview())
     btn('list-plus', 'Hausübung oder Test eintragen', false, () => new TaskModal(this.app, this.plugin, this.file ? subjectOf(this.file) : '').open())
     btn('hand', 'Mit dem Finger schreiben', this.finger, () => {
       this.finger = !this.finger
@@ -885,6 +1129,7 @@ export class InkView extends TextFileView {
       m.showAtMouseEvent(e)
     })
     btn('more-vertical', 'Mehr', false, (e) => this.menu(e))
+    b.scrollLeft = was
   }
   private menu(e: MouseEvent) {
     const doc = this.doc
@@ -896,6 +1141,7 @@ export class InkView extends TextFileView {
       m.addItem((i) => i.setTitle(`Papier: ${p}`).setChecked(doc.paper === p).onClick(() => { doc.paper = p; this.changed(); this.onResize() }))
     m.addItem((i) => i.setTitle('Dunkles Papier').setChecked(doc.dark).onClick(() => { doc.dark = !doc.dark; this.changed(); this.onResize() }))
     m.addSeparator()
+    m.addItem((i) => i.setTitle('Formen begradigen (Stift kurz halten)').setChecked(this.set.shapes).onClick(() => { this.set.shapes = !this.set.shapes; this.keep() }))
     m.addItem((i) => i.setTitle('Auf Breite einpassen').setIcon('maximize').onClick(() => { this.setZoom(1, 0, 0) }))
     m.addItem((i) => i.setTitle('In Text umwandeln (Claude)').setIcon('sparkles').onClick(() => this.toText()))
     const at = this.current()
@@ -933,9 +1179,10 @@ export class InkView extends TextFileView {
   }
 
   private async toText() {
+    this.typed()
     const doc = this.doc!
     const file = this.file!
-    const pages = doc.pages.map((p, i) => ({ p, i })).filter(({ p }) => p.s.length)
+    const pages = doc.pages.map((p, i) => ({ p, i })).filter(({ p }) => used(p))
     if (!pages.length) return void new Notice('Hier steht noch nichts.')
     const note = new Notice('', 0)
     const parts: string[] = []

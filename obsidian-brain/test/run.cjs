@@ -453,6 +453,204 @@ const parts = {
     ok('größer ziehen, kopieren, löschen, einfügen, ein Tipp nimmt einen Strich')
   },
 
+  async werkzeug({ pg, ok, shot, cmd, pause, pen }) {
+    await fill(pg)
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    await pg.evaluate(() => { window.resizeTo(1180, 1240); app.workspace.getLeavesOfType('brain-ink')[0].view.setZoom(0.62, 0, 0) })
+    await pause(700)
+    const v = `app.workspace.getLeavesOfType('brain-ink')[0].view`, js = (x) => pg.evaluate(x)
+    const tool = (n) => pg.click(`.brain-ink-bar [aria-label="${n}"]`)
+    const b = await pg.locator('.brain-ink-page').first().boundingBox(), k = b.width / 1000
+    // From here on everything is in units of the page.
+    const at = (pts) => pts.map(([x, y]) => [b.x + x * k, b.y + y * k])
+    const s = () => js(`${v}.doc.pages[0].s.map((s) => ({ t: s.t, c: s.c, w: s.w, p: s.p }))`)
+    const box = (p) => { const x = p.filter((_, i) => i % 3 === 0), y = p.filter((_, i) => i % 3 === 1); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] }
+    const near = (a, b, d) => assert(a.every((x, i) => Math.abs(x - b[i]) <= d), `${a} statt ${b}`)
+    const path = (...c) => c.slice(1).flatMap(([x, y], i) => Array.from({ length: 15 }, (_, n) => [c[i][0] + ((x - c[i][0]) * n) / 15 + Math.sin(n) * 2, c[i][1] + ((y - c[i][1]) * n) / 15 + Math.cos(n) * 2])).concat([c.at(-1)])
+
+    // ---------- the precise eraser ----------
+    await pen(at([[100, 200], [500, 200], [900, 200]]))
+    await tool('Radierer')
+    await pen(at([[400, 150], [400, 250]]))
+    let l = await s()
+    assert.equal(l.length, 2)
+    near([...box(l[0].p), ...box(l[1].p)], [100, 200, 384, 200, 416, 200, 900, 200], 4)
+    await pg.click('[aria-label="Radierer groß"]')
+    await pen(at([[700, 150], [700, 250]]))
+    l = await s()
+    assert.equal(l.length, 3)
+    near([box(l[1].p)[2], box(l[2].p)[0]], [670, 730], 4)
+    await pause(200)
+    assert(await js(`(() => { const c = document.querySelector('canvas.base'), z = c.width / 1000, d = (x) => c.getContext('2d').getImageData(x * z, 200 * z, 1, 1).data[0]; return d(300) < 90 && d(700) > 200 && d(400) > 200 })()`))
+    await tool('Rückgängig')
+    await tool('Rückgängig')
+    assert.equal((await s()).length, 1)
+    await tool('Rückgängig')
+    assert.equal((await s()).length, 0)
+    ok('der genaue Radierer nimmt nur weg, was er berührt')
+
+    // ---------- shapes ----------
+    await tool('Stift')
+    const draw = async (pts, then) => { await pen(at(pts), 'pen', 750, then && at(then)); await pause(120); return (await s()).at(-1).p }
+    const round = Array.from({ length: 60 }, (_, i) => [300 + Math.cos(i / 9.4) * (100 + 6 * Math.sin(i)), 400 + Math.sin(i / 9.4) * (104 - 5 * Math.cos(i))])
+    let p = await draw(path([100, 100], [500, 112]))
+    assert.equal(p.length, 6)
+    near([p[1], p[4]], [p[1], p[1]], 0)
+    p = await draw(round)
+    const [cx, cy, r] = [(box(p)[0] + box(p)[2]) / 2, (box(p)[1] + box(p)[3]) / 2, (box(p)[2] - box(p)[0]) / 2]
+    assert(p.every((x, i) => i % 3 || Math.abs(Math.hypot(x - cx, p[i + 1] - cy) - r) < 0.5))
+    near([cx, cy, r], [300, 400, 102], 8)
+    p = await draw(path([600, 300], [900, 308], [894, 500], [604, 494], [598, 306]))
+    assert.equal(p.length / 3, 8)
+    near(box(p), [601, 304, 897, 497], 8)
+    assert(p.every((x, i) => i % 3 === 2 || box(p).some((e) => Math.abs(e - x) < 0.2)))
+    p = await draw(path([300, 600], [450, 850], [150, 846], [296, 604]))
+    assert.equal(new Set(p.map((x, i) => (i % 3 ? '' : `${x} ${p[i + 1]}`)).filter(Boolean)).size, 3)
+    // Without lifting the pencil, the shape can still be pulled larger.
+    p = await draw(round.map(([x, y]) => [x + 400, y + 350]), [[850, 750], [900, 750]])
+    assert(box(p)[2] - box(p)[0] > 370, String(box(p)))
+    // Letters and quick strokes stay as they were written.
+    const n = (await s()).length
+    p = await draw(round.map(([x, y]) => [100 + (x - 300) / 6, 950 + (y - 400) / 6]))
+    assert(p.length > 90)
+    await pen(at(path([500, 950], [800, 958])))
+    assert((await s()).at(-1).p.length > 20 && (await s()).length === n + 2)
+    await tool('Rückgängig')
+    await tool('Rückgängig')
+    await shot('formen-stift')
+    ok('Linie, Kreis, Rechteck und Dreieck rasten beim Halten ein, Buchstaben nicht')
+
+    // ---------- pens ----------
+    await tool('Neuer Stift')
+    await pg.fill('.brain-ink-panel input[type=color]', '#ff00aa')
+    await pg.fill('.brain-ink-panel input[type=range]', '9')
+    await shot('stift-farbe')
+    const under = await pg.evaluate(() => [document.querySelector('.brain-ink-bar').getBoundingClientRect().bottom, document.querySelector('.brain-ink-panel').getBoundingClientRect().top])
+    assert(under[1] >= under[0] - 2, 'das Farbfeld verdeckt die Leiste')
+    await pg.click('.brain-ink-panel button:has-text("Fertig")')
+    await pen(at([[500, 950], [700, 950]]))
+    l = (await s()).at(-1)
+    assert.deepEqual([l.c, l.w], ['#ff00aa', 9])
+    await tool('Stift 2')
+    await pen(at([[500, 980], [700, 980]]))
+    assert.deepEqual([(await s()).at(-1).c, (await s()).at(-1).w], ['#1f6feb', 4])
+    await pause(800)
+    assert.equal(await js(`app.vault.adapter.read('.obsidian/plugins/brain-zentrale/data.json').then((t) => JSON.parse(t).ink.pen.length)`), 6)
+    await tool('Stift 6')
+    await tool('Farbe und Stärke ändern')
+    await pg.click('.brain-ink-panel button:has-text("Stift entfernen")')
+    assert.equal(await pg.locator('.brain-pen').count(), 5)
+    ok('eigene Stifte mit Farbe und Stärke bleiben gespeichert')
+
+    // ---------- typed text ----------
+    await tool('Text')
+    const click = async (x, y) => { const [[a, c]] = at([[x, y]]); await pg.mouse.click(a, c) }
+    const x = () => js(`${v}.doc.pages[0].x ?? []`)
+    await click(100, 1050)
+    await pg.keyboard.type('Ohmsches Gesetz: Spannung ist Widerstand mal Strom, und zwar überall')
+    const field = await pg.locator('.brain-ink-text').boundingBox()
+    const g = await pg.locator('.brain-ink-text .size').boundingBox()
+    await pen([[g.x + 17, g.y + 17], [g.x - 60 * k + 17, g.y + 17]], 'mouse')
+    await shot('text')
+    await click(600, 1300)
+    assert.equal(await pg.locator('.brain-ink-text').count(), 0)
+    let t = await x()
+    assert.equal(t.length, 1)
+    near([t[0].x, t[0].w], [100, 400], 3)
+    await pause(200)
+    const ink = `(() => { const c = document.querySelector('canvas.base'), z = c.width / 1000, t = ${v}.doc.pages[0].x[0], d = c.getContext('2d').getImageData(t.x * z, t.y * z, t.w * z, 100 * z).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n })()`
+    assert((await js(ink)) > 200 && field.width > 100)
+    // Tapped again it can be changed; without letters it goes away, and undo brings it back.
+    await click(150, 1052)
+    assert.equal(await pg.inputValue('.brain-ink-text textarea'), t[0].t)
+    await pg.keyboard.press('End')
+    await tool('Fett')
+    await pg.keyboard.type('!')
+    assert((await pg.inputValue('.brain-ink-text textarea')).includes('!'))
+    await pg.fill('.brain-ink-text textarea', 'R in Ω')
+    await pg.click('.brain-act:has-text("Fertig")')
+    t = await x()
+    assert.deepEqual([t.length, t[0].t, t[0].b], [1, 'R in Ω', true])
+    await click(110, 1052)
+    await tool('Text löschen')
+    assert.equal((await x()).length, 0)
+    await tool('Rückgängig')
+    await click(100, 1200)
+    await pg.keyboard.type('Zweipoltheorie')
+    await tool('Stift')
+    await click(100, 1300)
+    assert.equal((await x()).length, 2)
+    await pause(2300)
+    const file = await js(`${v}.file.path`)
+    assert.equal(await js(`app.vault.adapter.read('${file}').then((t) => JSON.parse(t).pages[0].x.length)`), 2)
+    await cmd('raum-mitschriften')
+    await pg.fill('.workspace-leaf.mod-active input', 'Zweipoltheorie')
+    await pg.waitForFunction(() => document.querySelector('.workspace-leaf.mod-active').innerText.includes('Mitschrift'))
+    await js(`app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('brain-ink')[0], { focus: true })`)
+    ok('getippter Text: umbrechen, ändern, löschen, speichern')
+
+    await js(`${v}.insert(app.vault.getAbstractFileByPath('Physik/Skript.pdf'))`)
+    await pause(700)
+    // In an exported PDF it can be searched, and signs its font doesn't know are still visible.
+    await pg.click('.workspace-leaf.mod-active .brain-ink-bar [aria-label="Mehr"]')
+    await pg.click('.menu-item:has-text("Als PDF teilen")')
+    await pg.click('.modal button:has-text("In Dateien sichern")')
+    await pg.waitForFunction(() => app.vault.getFiles().some((f) => f.path.startsWith('Brain-Export/') && f.extension === 'pdf'))
+    const seen = await pg.evaluate(async () => {
+      const d = await window.pdfjsLib.getDocument({ data: await app.vault.adapter.readBinary(app.vault.getFiles().find((f) => f.path.startsWith('Brain-Export/')).path) }).promise
+      const p = await d.getPage(1), vp = p.getViewport({ scale: 1000 / p.getViewport({ scale: 1 }).width }), c = document.createElement('canvas')
+      c.width = vp.width; c.height = vp.height
+      await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+      const dark = ({ x, y, z }) => { const d = c.getContext('2d').getImageData(x, y, 90, z * 1.25).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 110) n++; return n }
+      return { text: (await p.getTextContent()).items.map((i) => i.str).join(' '), dark: app.workspace.getLeavesOfType('brain-ink')[0].view.doc.pages[0].x.map(dark) }
+    })
+    assert(seen.text.includes('Zweipoltheorie') && seen.dark.every((n) => n > 60), JSON.stringify(seen))
+    await pg.keyboard.press('Escape')
+    await pg.waitForSelector('.modal', { state: 'detached' })
+    ok('getippter Text ist im PDF durchsuchbar, auch Ω kommt an')
+
+    // ---------- all pages ----------
+    const what = () => js(`${v}.doc.pages.map((p) => p.bg ? 'pdf' + p.bg.page : p.s.length ? 'ink' : 'leer')`)
+    assert.deepEqual(await what(), ['ink', 'pdf1', 'pdf2'])
+    await tool('Alle Seiten')
+    await pg.waitForFunction(() => [...document.querySelectorAll('.brain-leaf canvas')].filter((c) => c.width).length === 3)
+    await pause(300)
+    await shot('seiten')
+    const menu = async (i, item) => { await pg.click(`[aria-label="Seite ${i}: mehr"]`); await pg.click(`.menu-item:has-text("${item}")`); await pause(150) }
+    await menu(1, 'Nach hinten')
+    assert.deepEqual(await what(), ['pdf1', 'ink', 'pdf2'])
+    await menu(2, 'Kopieren')
+    await menu(1, 'Leere Seite danach')
+    assert.deepEqual(await what(), ['pdf1', 'leer', 'ink', 'ink', 'pdf2'])
+    await menu(2, 'Löschen')
+    // Held and dragged from the end to the front.
+    const mid = async (i) => { const q = await pg.locator('.brain-leaf .open').nth(i).boundingBox(); return [q.x + q.width / 2, q.y + q.height / 2] }
+    const [from, to] = [await mid(3), await mid(0)]
+    await pg.mouse.move(...from)
+    await pg.mouse.down()
+    await pause(400)
+    await pg.mouse.move(...to, { steps: 12 })
+    await pg.mouse.up()
+    await pause(150)
+    assert.deepEqual(await what(), ['pdf2', 'pdf1', 'ink', 'ink'])
+    // A copy is its own page.
+    await pg.click('[aria-label="Seite 4 öffnen"]')
+    await pause(500)
+    assert(!(await pg.$('.modal')))
+    assert.equal(await js(`${v}.current()`), 3)
+    await js(`(() => { const x = ${v}; x.change(x.doc.pages[3], []) })()`)
+    assert((await js(`${v}.doc.pages[2].s.length`)) > 0)
+    for (let i = 0; i < 6; i++) await pg.click('.workspace-leaf.mod-active [aria-label="Rückgängig"]')
+    assert.deepEqual(await what(), ['ink', 'pdf1', 'pdf2'])
+    ok('Seiten ansehen, umsortieren, kopieren, einfügen und löschen')
+
+    // Upright, every tool can still be reached.
+    await pg.evaluate(() => window.resizeTo(834, 1194))
+    await pause(600)
+    await shot('leiste-hoch')
+  },
+
   async pdfs({ pg, ok, shot, cmd, pause, pen }) {
     await fill(pg)
     await pg.evaluate(async () => { await app.vault.create('Physik/Physik.md', '# Physik'); await brain.openFile(app.vault.getAbstractFileByPath('Physik/Skript.pdf')) })
@@ -750,6 +948,7 @@ const parts = {
     await pause(500)
     assert((await dark('sharp', at[0] + 90, at[1])) > 60)
     await pg.click('.brain-ink-bar [aria-label="Radierer"]')
+    await pg.click('.brain-act:has-text("Ganzer Strich")')
     await pen([[at[0] + 90, at[1] - 40], [at[0] + 90, at[1] + 40]])
     await pause(400)
     assert.equal(await dark('sharp', at[0] + 60, at[1]), 0)
@@ -817,6 +1016,7 @@ const parts = {
     ok('ein Strich ohne gemeldetes Ende bleibt auch')
 
     // The eraser, chosen by a tap that slips and so never becomes a click.
+    await pg.evaluate(() => { brain.settings.ink.whole = true })
     const tool = () => pg.evaluate(() => app.workspace.getLeavesOfType('brain-ink')[0].view.tool)
     const slip = (t) => pg.evaluate((t) => document.querySelector(`.brain-ink-bar [aria-label="${t}"]`).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 80, pointerType: 'pen', bubbles: true })), t)
     const raw = (list) => pg.evaluate((list) => { const el = document.querySelector('.brain-ink-page'), r = el.getBoundingClientRect(); for (const [type, x, y] of list) el.dispatchEvent(new PointerEvent(type, { pointerId: 81, pointerType: 'pen', pressure: 0.5, buttons: 1, clientX: r.x + x, clientY: r.y + y, bubbles: true, cancelable: true })) }, list)
@@ -1033,6 +1233,7 @@ const parts = {
     const first = await pg.evaluate(`${view}.doc.pages[0].s[0].p`)
     assert(first.length > 100 && new Set(first.filter((_, i) => i % 3 === 2)).size > 3)
     await label('Radierer')
+    await pg.click('.brain-act:has-text("Ganzer Strich")')
     await pen(await at(0, [[320, 310], [320, 350]]))
     assert.deepEqual(await count(), [1])
     await label('Rückgängig')
@@ -1040,7 +1241,7 @@ const parts = {
     await label('Wiederholen')
     await label('Rückgängig')
     await label('Stift')
-    assert(await pg.evaluate(() => [...document.querySelectorAll('.brain-width div')].every((d) => d.offsetWidth > 15)))
+    assert(await pg.evaluate(() => { const d = [...document.querySelectorAll('.brain-pen div')]; return d.length === 5 && d.every((x) => x.offsetWidth > 10) }))
     await shot('mitschrift')
     ok('Druckstärke, Textmarker, Radierer, Rückgängig')
 
