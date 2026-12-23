@@ -36,7 +36,7 @@ export const inkDefaults = (): InkSettings => ({
 })
 const MOST_PENS = 7
 /** How long the pen has to rest until a shape snaps, in ms. */
-const HOLD = 500
+const HOLD = 280
 const newPage = (): Page => ({ h: A4, s: [] })
 const emptyDoc = (): Doc => ({ v: 1, paper: 'liniert', dark: false, pages: [newPage()] })
 
@@ -192,6 +192,9 @@ export class InkView extends TextFileView {
   private sel: { page: Page; list: Stroke[]; el: HTMLElement } | null = null
   /** The text being typed. It is part of the page already, but the page doesn't draw it. */
   private edit: { page: Page; text: Text; before: Text[] | undefined; el: HTMLElement } | null = null
+  /** The tool to go back to after a text that was opened with a tap in between. */
+  private back: typeof this.tool | null = null
+  private opened = 0
   /** The colours and thickness of the pen, below the toolbar. */
   private panel: HTMLElement | null = null
   private keep = debounce(() => void this.plugin.saveSettings(), 600, true)
@@ -311,6 +314,8 @@ export class InkView extends TextFileView {
     this.writing = null
     this.sel = null
     this.edit = null
+    if (this.back) this.tool = this.back
+    this.back = null
     this.mine.clear()
   }
   /** iPadOS gives canvas memory back late unless the canvas is shrunk first. */
@@ -554,6 +559,18 @@ export class InkView extends TextFileView {
     let hold = 0
     let still: number[] = []
     let shape: { is: Shape; from: number[]; f: number } | null = null
+    /** Where and when the pointer went down, to tell a tap from writing, and when the last stroke ended. */
+    let down = { x: 0, y: 0, at: 0, quiet: false, far: false }
+    let ended = 0
+    const textAt = (x: number, y: number) => [...(page.x ?? [])].reverse().find((t) => x > t.x - 8 && x < t.x + t.w + 8 && y > t.y - 6 && y < t.y + heightOf(t) + 6)
+    const open = (t: Text) => {
+      const was = this.tool
+      if (this.sel) this.select(this.sel.page, [], false)
+      this.back = was
+      this.tool = 'text'
+      this.opened = performance.now()
+      this.type(page, t)
+    }
     let grab: { move: (x: number, y: number) => void; end: (keep: boolean) => void } | null = null
     const ring = createDiv('brain-ink-rub')
     const over = live.getContext('2d')!
@@ -666,6 +683,7 @@ export class InkView extends TextFileView {
     const end = (keep: boolean) => {
       if (id === null) return
       id = null
+      ended = performance.now()
       window.clearTimeout(hold)
       still = []
       shape = null
@@ -690,17 +708,29 @@ export class InkView extends TextFileView {
     }
 
     el.addEventListener('click', (e) => {
-      if (this.tool !== 'text' || (e.target as HTMLElement).closest('.brain-ink-text')) return
-      const was = this.edit, typed = !!was?.text.t.trim()
+      if ((e.target as HTMLElement).closest('.brain-ink-text') || performance.now() - this.opened < 400) return
+      if (this.tool !== 'text') {
+        // A finger tap on a text opens it, whatever the pencil is doing. The resting hand doesn't.
+        const now = performance.now()
+        if (this.finger || now - ended < 600 || now - this.lastPen < 1000) return
+        rect = el.getBoundingClientRect()
+        const [x, y] = pos(e as PointerEvent), t = textAt(x, y)
+        if (t) open(t)
+        return
+      }
+      const typed = !!this.edit?.text.t.trim() || !!this.back
       this.typed()
       if (typed) return // this tap only ended the text before
       rect = el.getBoundingClientRect()
       const [x, y] = pos(e as PointerEvent)
-      const hit = [...(page.x ?? [])].reverse().find((t) => x > t.x - 8 && x < t.x + t.w + 8 && y > t.y - 6 && y < t.y + heightOf(t) + 6)
-      this.type(page, hit ?? null, x, y)
+      this.type(page, textAt(x, y) ?? null, x, y)
     })
     el.addEventListener('pointerdown', (e) => {
-      if (this.tool === 'text') return
+      if (this.tool === 'text') {
+        // After a text opened in between, the pencil simply goes on writing next to it.
+        if (!this.back || e.pointerType === 'touch' || (e.target as HTMLElement).closest('.brain-ink-text')) return
+        this.typed()
+      }
       if (this.panel) this.closePanel()
       if (this.abort) {
         // A finger was writing. A second one means scrolling or zooming, and the pencil always wins over the hand.
@@ -718,6 +748,7 @@ export class InkView extends TextFileView {
       }
       e.preventDefault()
       id = e.pointerId
+      down = { x: e.clientX, y: e.clientY, at: performance.now(), quiet: performance.now() - ended > 600 && !this.sel, far: false }
       if (e.pointerType === 'touch') this.abort = () => end(erased)
       this.finish = () => end(true)
       try { el.setPointerCapture(id) } catch { /* pointer already gone */ }
@@ -758,12 +789,20 @@ export class InkView extends TextFileView {
     })
     el.addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) down.far = true
       if (e.pointerType === 'pen') this.lastPen = performance.now()
       rect = el.getBoundingClientRect() // the page may have scrolled under the pencil
       const list = e.getCoalescedEvents?.() ?? []
       for (const x of list.length ? list : [e]) if (stroke) add(x); else if (grab) { const [a, b] = pos(x); grab.move(a, b) } else erase(x)
     })
-    el.addEventListener('pointerup', (e) => { if (e.pointerId === id) end(true) })
+    el.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== id) return
+      // A short tap on typed text opens it. Right after writing it is a dot, and handwriting on top of the text comes first.
+      const [x, y] = pos(e), t = down.quiet && !down.far && !erased && performance.now() - down.at < 300 ? textAt(x, y) : undefined
+      if (!t || (this.tool === 'lasso' && page.s.some((s) => hits(s, x, y, RUB)))) return end(true)
+      end(false)
+      open(t)
+    })
     // The system took over, for example with a gesture: keep what the pencil wrote, drop finger dabs.
     el.addEventListener('pointercancel', (e) => { if (e.pointerId === id) end(erased || e.pointerType === 'pen') })
   }
@@ -863,6 +902,8 @@ export class InkView extends TextFileView {
     const e = this.edit
     if (!e) return
     this.edit = null
+    if (this.back) this.tool = this.back
+    this.back = null
     e.el.remove()
     const { page, text, before } = e, old = before?.find((t) => !page.x!.includes(t))
     if (!text.t.trim()) page.x = page.x!.filter((t) => t !== text)
@@ -1026,6 +1067,7 @@ export class InkView extends TextFileView {
     }
     const pick = (t: typeof this.tool) => () => {
       this.finish?.() // the iPad may not have reported that the last stroke ended
+      if (t === 'text') this.back = null
       if (this.tool === t) return
       this.typed()
       this.tool = t

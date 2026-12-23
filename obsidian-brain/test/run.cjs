@@ -453,7 +453,7 @@ const parts = {
     ok('größer ziehen, kopieren, löschen, einfügen, ein Tipp nimmt einen Strich')
   },
 
-  async werkzeug({ pg, ok, shot, cmd, pause, pen }) {
+  async werkzeug({ pg, ok, shot, cmd, pause, pen, touch }) {
     await fill(pg)
     await cmd('mitschreiben')
     await pg.waitForSelector('.brain-ink-page canvas.base')
@@ -510,6 +510,10 @@ const parts = {
     // Without lifting the pencil, the shape can still be pulled larger.
     p = await draw(round.map(([x, y]) => [x + 400, y + 350]), [[850, 750], [900, 750]])
     assert(box(p)[2] - box(p)[0] > 370, String(box(p)))
+    // A short rest is enough, going on at once is not.
+    await pen(at(path([100, 60], [400, 64])), 'pen', 400)
+    assert.equal((await s()).at(-1).p.length, 6)
+    await tool('Rückgängig')
     // Letters and quick strokes stay as they were written.
     const n = (await s()).length
     p = await draw(round.map(([x, y]) => [100 + (x - 300) / 6, 950 + (y - 400) / 6]))
@@ -581,6 +585,40 @@ const parts = {
     await tool('Stift')
     await click(100, 1300)
     assert.equal((await x()).length, 2)
+    // With any other tool a tap opens a text too, and afterwards that tool is back.
+    await pause(700)
+    const now = () => js(`${v}.tool`), typing = () => pg.locator('.brain-ink-text').count()
+    const dot = async (x, y) => { await pen(at([[x, y], [x, y]])); await pause(120) }
+    for (const name of ['Stift', 'Textmarker', 'Radierer', 'Lasso']) {
+      await tool(name)
+      const [was, n] = [await now(), (await s()).length]
+      await pause(650)
+      await dot(130, 1202)
+      assert.deepEqual([await typing(), await now(), (await s()).length], [1, 'text', n], name)
+      await pg.click('.brain-act:has-text("Fertig")')
+      assert.deepEqual([await typing(), await now()], [0, was], name)
+    }
+    // The pencil can go on writing next to an open text at once, also across a text, and a dot right after writing is a dot.
+    await tool('Stift')
+    await pause(650)
+    await dot(130, 1202)
+    const m = (await s()).length
+    await pen(at([[600, 1250], [700, 1250], [800, 1250]]))
+    assert.deepEqual([await typing(), await now(), (await s()).length], [0, 'pen', m + 1])
+    await dot(130, 1202)
+    assert.deepEqual([await typing(), (await s()).length], [0, m + 2])
+    await pause(650)
+    await pen(at([[100, 1202], [200, 1204], [300, 1202]]))
+    assert.deepEqual([await typing(), (await s()).length], [0, m + 3])
+    // A finger, which only scrolls otherwise, opens it as well.
+    await pause(1100)
+    await touch('touchStart', at([[130, 1202]]))
+    await touch('touchEnd', [])
+    await pause(300)
+    assert.deepEqual([await typing(), (await s()).length], [1, m + 3])
+    await pg.click('.brain-act:has-text("Fertig")')
+    for (let i = 0; i < 3; i++) await tool('Rückgängig')
+    assert.deepEqual([(await x()).length, (await s()).length], [2, m])
     await pause(2300)
     const file = await js(`${v}.file.path`)
     assert.equal(await js(`app.vault.adapter.read('${file}').then((t) => JSON.parse(t).pages[0].x.length)`), 2)
@@ -588,7 +626,7 @@ const parts = {
     await pg.fill('.workspace-leaf.mod-active input', 'Zweipoltheorie')
     await pg.waitForFunction(() => document.querySelector('.workspace-leaf.mod-active').innerText.includes('Mitschrift'))
     await js(`app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('brain-ink')[0], { focus: true })`)
-    ok('getippter Text: umbrechen, ändern, löschen, speichern')
+    ok('getippter Text: umbrechen, ändern, löschen, speichern, mit jedem Werkzeug antippen')
 
     await js(`${v}.insert(app.vault.getAbstractFileByPath('Physik/Skript.pdf'))`)
     await pause(700)
