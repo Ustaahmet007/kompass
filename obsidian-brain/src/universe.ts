@@ -354,7 +354,7 @@ export class Sky {
       if (was?.id !== e.pointerId) return
       from = null
       if (was.moved > 8) return
-      if (this.trip) return this.land() // in a hurry
+      if (this.trip?.p) return this.land() // in a hurry
       const r = c.getBoundingClientRect()
       tap(this.scene.hit(e.clientX - r.left, e.clientY - r.top, 20)?.file ?? null)
     })
@@ -408,23 +408,25 @@ export class Sky {
     if (x === 1 && performance.now() - m.start > m.ms + (m.p && m.ms ? 250 : 0)) this.land()
   }
   private land() {
-    const m = this.trip
+    const m = this.trip, s = this.scene
     this.trip = null
+    // The way home always ends at home, also when the page is redrawn before it got there.
+    if (m && !m.p) { s.zoom = 1; s.panX = s.panY = 0 }
     m?.done()
   }
-  /** `far`: turns the long way round, at least half a turn. */
-  private go(p: P | null, zoom: number, x: number, y: number, ms: number, far = false) {
+  /** Turns the short way round. `more`: extra time for a whole half turn. */
+  private go(p: P | null, zoom: number, x: number, y: number, ms: number, more = 0) {
+    const s = this.scene, TURN = Math.PI * 2, from = [s.zoom, s.panX, s.panY]
     this.land()
-    const s = this.scene, TURN = Math.PI * 2
     let turn = 0
     if (p) {
       // The angle at which the star is right in front.
       turn = (((Math.atan2(p.at[0], p.at[2]) - s.yaw) % TURN) + TURN) % TURN
-      if (turn > Math.PI !== far) turn -= TURN
+      if (turn > Math.PI) turn -= TURN
       if (this.still) turn = 0
     }
     this.held = !!p
-    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms, from: [s.zoom, s.panX, s.panY], yaw: s.yaw, turn, done } })
+    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms + (more * Math.abs(turn)) / Math.PI, from, yaw: s.yaw, turn, done } })
   }
   /** Flies to a note and lands on it. */
   async to(f: TFile) {
@@ -432,7 +434,7 @@ export class Sky {
     if (!p) return
     this.scene.focus = -1
     this.scene.glow = new Set([f.path])
-    await this.go(p, 4, 0.5, 0.5, 2200, true)
+    await this.go(p, 4, 0.5, 0.5, 1200, 700)
   }
   /** Turns to a subject, or to several notes that shine. */
   look(subject: string | null, files: TFile[]) {

@@ -301,7 +301,7 @@ const parts = {
     const v = `app.workspace.getLeavesOfType('brain-room')[0].view`
     await pg.evaluate(`(() => { const v = ${v}, to = v.sky.to.bind(v.sky); v.sky.to = async (f) => { await to(f); const p = v.sky.scene.find(f.path), c = v.sky.canvas; window.landed = [p.sx / c.clientWidth, p.sy / c.clientHeight, v.sky.scene.zoom, Math.abs(v.sky.scene.yaw - yaw0) * 180 / Math.PI, p.sz] } })()`)
     await pg.waitForFunction(`!${v}.sky.flying`)
-    // It lies on the left, so the galaxy turns 270 degrees until it is in front.
+    // It lies on the left, so the galaxy turns 90 degrees, the short way, until it is in front.
     await pg.evaluate(`(() => { const s = ${v}.sky.scene, p = s.pts.find((p) => p.file?.path.includes('Wellen.mitschrift')); s.yaw = Math.atan2(p.at[0], p.at[2]) + Math.PI / 2; window.yaw0 = s.yaw })()`)
     await pause(150)
     const left = await pg.evaluate(`(() => { const s = ${v}.sky.scene, p = s.pts.find((p) => p.file?.path.includes('Wellen.mitschrift')); return p.sx / ${v}.sky.canvas.clientWidth })()`)
@@ -311,7 +311,14 @@ const parts = {
     await shot('flug')
     await pg.waitForFunction(() => window.landed)
     const at = await pg.evaluate(() => landed)
-    assert(Math.abs(at[0] - 0.5) < 0.02 && Math.abs(at[1] - 0.5) < 0.02 && at[2] > 3.5 && Math.abs(at[3] - 270) < 5 && at[4] > 0 && left < 0.5, `${left} ${at}`)
+    assert(Math.abs(at[0] - 0.5) < 0.02 && Math.abs(at[1] - 0.5) < 0.02 && at[2] > 3.5 && Math.abs(at[3] - 90) < 5 && at[4] > 0 && left < 0.5, `${left} ${at}`)
+    // The page may be redrawn while the note is open. Coming back, the whole galaxy has to be there.
+    const whole = () => pg.evaluate(`(() => { const s = ${v}.sky; return [s.scene.zoom, s.scene.panX, s.scene.panY, s.held, !!s.scene.glow, ${v}.contentEl.hasClass('flying')] })()`)
+    await pause(800)
+    await pg.evaluate(`void ${v}.draw(true)`)
+    await pg.evaluate(() => { app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('brain-room')[0], { focus: true }) })
+    await pause(300)
+    assert.deepEqual(await whole(), [1, 0, 0, false, false, false])
     await home()
     await say('letzte Stunde HWE')
     await pause(200)
