@@ -9,7 +9,7 @@ import { TaskModal, lineInput, taskForm } from './form'
 import { Hit, search } from './search'
 import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
 import { preview, writeOn } from './ink'
-import { Sky, fitCanvas } from './universe'
+import { Sky, fitCanvas, shapePicker } from './universe'
 import type BrainPlugin from './main'
 
 export const VIEW_ROOM = 'brain-room'
@@ -138,7 +138,7 @@ export class RoomView extends ItemView {
       m.showAtMouseEvent(e)
     })
     this.asked = this.practising = false
-    el.removeClass('asked', 'flying')
+    el.removeClass('asked', 'flying', 'forms')
     el.toggleClass('home', this.room === 'zentrale')
     this.body = el.createDiv(`brain-body room-${this.room}`)
     const run = this.run
@@ -197,7 +197,9 @@ export class RoomView extends ItemView {
     const { app, plugin } = this
     this.moment = this.lesson()
     const files = notesOf(app), all = subjects(app), plan = this.slots()
-    this.sky ??= new Sky(() => plugin.settings.universe, (f) => void (f ? this.fly(f) : plugin.universe()))
+    await plugin.pdf.ready()
+    if (run !== this.run) return
+    this.sky ??= new Sky(() => plugin.settings.universe, (f) => plugin.pdf.pages(f), (f) => void (this.contentEl.hasClass('forms') ? this.reset?.() : f ? this.fly(f) : plugin.universe()))
     this.sky.show(this.contentEl, files, links(app))
     this.sky.home()
     const tasks = await openTasks(app)
@@ -206,7 +208,7 @@ export class RoomView extends ItemView {
 
     if (!all.length) {
       const s = b.createDiv('brain-start')
-      s.createSpan({ text: 'Leg dir zuerst für jedes Fach einen Ordner an. Dann bekommt jedes seine eigene Farbe in der Galaxie.' })
+      s.createSpan({ text: 'Leg dir zuerst für jedes Fach einen Ordner an. Dann bekommt jedes seine eigene Farbe.' })
       s.createEl('button', { cls: 'brain-btn main', text: 'Fächer anlegen' }).onclick = () => plugin.setup()
     }
 
@@ -222,8 +224,9 @@ export class RoomView extends ItemView {
     if (last) chip('history', `Letztes Mal in ${now.subject}`, () => this.fly(last))
     if (learn) chip('graduation-cap', 'Für den Test lernen', () => this.learn(now.exam!), now.subject ? '' : 'main')
     chip('list-plus', 'Hausübung eintragen', () => new TaskModal(app, plugin, now.now ? now.subject ?? '' : '').open())
+    chip('shapes', 'Form', () => this.forms())
     const box = hero.createDiv('brain-answer')
-    this.reset = () => { box.empty(); line.value = ''; this.asked = false; this.contentEl.removeClass('asked'); this.sky?.home() }
+    this.reset = () => { this.contentEl.removeClass('forms'); b.find('.brain-forms')?.remove(); box.empty(); line.value = ''; this.asked = false; this.contentEl.removeClass('asked'); this.sky?.home() }
 
     const deck = b.createDiv('brain-deck')
     this.lessons(deck, plan, all)
@@ -241,6 +244,14 @@ export class RoomView extends ItemView {
       r.createSpan({ cls: 'brain-dim', text: relDays(daysUntil(t.due!)) })
       r.onclick = () => this.learn(t)
     }
+  }
+  /** The question steps aside, so that the stars can be seen moving to their new places. */
+  private forms() {
+    this.asked = true // no redrawing while someone is choosing
+    this.contentEl.addClass('forms')
+    const p = this.body.createDiv('brain-forms')
+    shapePicker(p, this.plugin)
+    p.createEl('button', { cls: 'brain-btn main', text: 'Fertig' }).onclick = () => this.reset?.()
   }
   /** The lessons that are still to come today, otherwise those of the next school day. */
   private lessons(deck: HTMLElement, plan: ReturnType<typeof readPlan>, all: string[]) {

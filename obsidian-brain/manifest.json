@@ -1,7 +1,7 @@
 {
   "id": "brain-zentrale",
   "name": "Brain",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "minAppVersion": "1.5.7",
   "description": "Zentrale, Universum, Mitschreiben mit dem Stift, Recherche und Claude. Läuft am iPad.",
   "author": "Kompass",

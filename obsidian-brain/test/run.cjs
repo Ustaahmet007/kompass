@@ -50,7 +50,7 @@ const parts = {
     ok('Aufgabe als Test eintragen und abhaken, direkt in der Notiz')
     await pg.click('.brain-nav button:has-text("Mehr")')
     await pg.click('.menu-item:has-text("Projekt-Labor")')
-    await pause(400)
+    await pg.waitForSelector('.brain-grid .brain-card:has-text("Wetterstation")')
     assert((await text()).includes('Wetterstation') && !(await text()).includes('Portfolio'))
 
     // A PDF is remembered right after reading it, as iPadOS may close the app at any time.
@@ -328,6 +328,27 @@ const parts = {
     await pg.waitForFunction(() => app.workspace.getActiveFile()?.path.startsWith('HWE/'))
     assert(Date.now() - t < 1000)
     ok('die Galaxie fliegt zum Stern, ein Tipp kürzt ab')
+
+    await home()
+    await pg.click('.brain-hero button:has-text("Form")')
+    for (const [name, shape] of [['Stadt', 'stadt'], ['Schwarzes Loch', 'loch']]) {
+      await pg.click(`.brain-forms button:has-text("${name}")`)
+      await pg.waitForFunction(`${v}.sky.scene.shape === '${shape}'`)
+    }
+    await pause(1200)
+    await shot('formen')
+    assert(!await pg.isVisible('.brain-hero'))
+    await pg.click('.brain-forms .main')
+    assert(await pg.isVisible('.brain-hero') && !await pg.$('.brain-forms'))
+    await pg.evaluate(() => { delete window.landed })
+    await say('Physik von gestern')
+    await pg.waitForFunction(() => window.landed)
+    assert(await pg.evaluate(() => Math.abs(landed[0] - 0.5) < 0.02 && Math.abs(landed[1] - 0.5) < 0.02))
+    // Chosen in the full view, it is there as well on coming back.
+    await pg.evaluate(() => { brain.settings.universe.shape = 'universum' })
+    await home()
+    await pg.waitForFunction(`${v}.sky.scene.shape === 'universum'`)
+    ok('Form auf der Startseite wechseln, der Flug landet in jeder richtig')
 
     await home()
     await say('Physik')
@@ -773,15 +794,19 @@ const parts = {
     const cam = () => pg.evaluate(`(({ yaw, zoom }) => ({ yaw, zoom }))(${view}.scene)`)
     const active = () => pg.evaluate(() => { let n = 0; app.workspace.iterateRootLeaves(() => { n++ }); return [n, app.workspace.getActiveFile()?.path] })
     await pg.click('text=Anpassen')
-    for (const s of ['Universum', 'Gehirn', 'Planet', 'Zeitspirale', 'Zellen', 'Umlaufbahnen']) {
+    for (const s of ['Universum', 'Gehirn', 'Platine', 'Stadt', 'Baum', 'DNA', 'Schwarzes Loch']) {
       await pg.click(`.brain-shapes button:has-text("${s}")`)
       await pause(1100)
       await shot(`universum-${s.toLowerCase()}`)
     }
-    assert.equal(await pg.evaluate(() => brain.settings.universe.shape), 'umlaufbahnen')
+    assert.equal(await pg.evaluate(() => brain.settings.universe.shape), 'loch')
+    // Every star has a place, and nothing lies outside of the picture.
+    assert.deepEqual(await pg.evaluate(`${view}.scene.pts.filter((p) => p.to.some((x) => !Number.isFinite(x) || Math.abs(x) > 1.4)).length`), 0)
+    await pg.click('.brain-shapes button:has-text("Universum")')
+    await pause(1100)
     await pg.click('.brain-uni-panel [aria-label="Schließen"]')
     await pg.click('text=Drehung anhalten')
-    ok('sechs Formen')
+    ok('sieben Formen')
     const drag = async (from, step, n = 10) => {
       await touch('touchStart', from)
       for (let i = 1; i <= n; i++) await touch('touchMove', from.map(([x, y], k) => [x + step[k][0] * i, y + step[k][1] * i]))

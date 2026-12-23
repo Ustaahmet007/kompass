@@ -81,6 +81,12 @@ export class PdfIndex {
     if (Date.now() - this.saved > 5000) await this.save()
     return this.map[f.path]
   }
+  ready() { return (this.loading ??= this.load()) }
+  /** How many pages a file has. Where nobody has counted yet, its size gives a rough idea. */
+  pages(f: TFile) {
+    const known = this.map[f.path]?.pages
+    return known || Math.max(1, Math.round(f.stat.size / (f.extension === 'pdf' ? 250_000 : f.extension === 'md' ? 2500 : 60_000)))
+  }
   /** A PDF that was moved doesn't have to be read again. */
   moved(from: string, to: string) {
     if (!this.map[from]) return

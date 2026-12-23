@@ -1,132 +1,14 @@
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { hash, links, noSwipe, notesOf, topFolder } from './data'
+import { links, noSwipe, notesOf, topFolder } from './data'
 import type BrainPlugin from './main'
+import { FACE, FIT, GOLD_LIGHT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
 
 export const VIEW_UNIVERSE = 'brain-universe'
 
-export const SHAPES = {
-  universum: ['Universum', 'Die Ordner liegen in vier Spiralarmen.'],
-  gehirn: ['Gehirn', 'Jeder Ordner ist eine Hirnregion.'],
-  planet: ['Planet', 'Jeder Ordner ist ein Kontinent.'],
-  zeitspirale: ['Zeitspirale', 'Alte Notizen unten, neue oben.'],
-  zellen: ['Zellen', 'Jeder Ordner ist eine Zelle.'],
-  umlaufbahnen: ['Umlaufbahnen', 'Jeder Ordner kreist auf seiner eigenen Bahn.'],
-} as const
-export type Shape = keyof typeof SHAPES
 export interface UniverseSettings { shape: Shape; bright: number; size: number; speed: number; names: boolean }
 
-type V3 = [number, number, number]
 /** Left, top, right and bottom of a place where no name may go. */
 type Box = [number, number, number, number]
-const TAU = Math.PI * 2
-const GOLD = Math.PI * (3 - Math.sqrt(5))
-export const hue = (f: number) => (f * 137.5 + 190) % 360
-
-/** Small seeded generator so every note keeps its place between visits. */
-function rng(seed: string) {
-  let a = parseInt(hash(seed), 36) | 0
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-const sphereDir = (i: number, n: number): V3 => {
-  const y = n < 2 ? 0.4 : 1 - (2 * (i + 0.5)) / n
-  const r = Math.sqrt(1 - y * y)
-  return [Math.cos(i * GOLD) * r, y, Math.sin(i * GOLD) * r]
-}
-const nearest = (d: V3, F: number) => {
-  let best = 0, bd = -2
-  for (let i = 0; i < F; i++) {
-    const h = sphereDir(i, F)
-    const dot = d[0] * h[0] + d[1] * h[1] + d[2] * h[2]
-    if (dot > bd) { bd = dot; best = i }
-  }
-  return best
-}
-/** A random direction inside the patch of folder f. */
-function patchDir(f: number, F: number, r: () => number): V3 {
-  let d: V3 = sphereDir(f, F)
-  for (let k = 0; k < 80; k++) {
-    const y = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - y * y)
-    const c: V3 = [Math.cos(a) * q, y, Math.sin(a) * q]
-    if (nearest(c, F) === f) { d = c; break }
-  }
-  return d
-}
-const fold = ([x, y, z]: V3) => Math.abs(Math.sin(6 * y + 2.6 * Math.sin(4 * z) + 1.6 * Math.sin(5 * x)))
-function brain(d: V3): V3 {
-  const [x, y, z] = d
-  const r = 0.88 + 0.12 * fold(d)
-  const side = x < 0 ? -1 : 1
-  return [x * 0.68 * r + side * 0.07, (y < 0 ? y * 0.5 : y * 0.76) * r + 0.1, z * r * 1.02]
-}
-
-/** Where something of folder f (of F) goes. u: place within the folder, g: age rank 0 to 1. */
-export function place(shape: Shape, f: number, F: number, u: number, g: number, r: () => number): V3 {
-  const j = (s: number) => (r() + r() + r() - 1.5) * s
-  switch (shape) {
-    case 'universum': {
-      if (r() < 0.1) { const a = r() * TAU, q = r() * r() * 0.24; return [Math.cos(a) * q, j(0.12), Math.sin(a) * q] } // bright core
-      const { rad, a } = arm(f, F, u)
-      return [Math.cos(a) * rad + j(0.075), j(0.1 * (1.25 - rad)), Math.sin(a) * rad + j(0.075)]
-    }
-    case 'gehirn': {
-      if (r() < 0.09) { const d = patchDir(0, 1, r); return [d[0] * 0.38, d[1] * 0.2 - 0.42, d[2] * 0.26 - 0.62] } // cerebellum
-      let d = patchDir(f, F, r)
-      for (let k = 0; k < 6 && fold(d) < 0.55; k++) d = patchDir(f, F, r) // keep the furrows dark
-      return brain(d)
-    }
-    case 'planet': {
-      const d = patchDir(f, F, r)
-      const k = 0.92 + r() * 0.02
-      return [d[0] * k, d[1] * k, d[2] * k]
-    }
-    case 'zeitspirale': {
-      const a = g * TAU * 6
-      const rad = 0.85 * (1 - g * 0.88)
-      return [Math.cos(a) * rad + j(0.05), g * 1.8 - 0.85 + j(0.05), Math.sin(a) * rad + j(0.05)]
-    }
-    case 'zellen': {
-      const c = cell(f, F)
-      const a = r() * TAU, q = Math.sqrt(r()) * 0.82 * c.s
-      const rim = r() < 0.45
-      return [c.x + Math.cos(a) * (rim ? c.s * 0.86 : q), (rim ? 0 : 0.35 * c.s * Math.sqrt(1 - Math.min(1, q / c.s) ** 2) * (r() < 0.5 ? -1 : 1)), c.z + Math.sin(a) * (rim ? c.s * 0.86 : q)]
-    }
-    case 'umlaufbahnen': {
-      const rad = 0.2 + (0.95 * (f + 0.5)) / F
-      return orbit(f, rad + j(0.012), u * TAU + f * GOLD)
-    }
-  }
-}
-/** Four spiral arms; the folders share them, one behind the other. */
-function arm(f: number, F: number, u: number) {
-  const n = Math.min(4, F), rows = Math.ceil(F / n)
-  const rad = 0.17 + 0.93 * ((Math.floor(f / n) + u) / rows)
-  return { rad, a: ((f % n) / n) * TAU + rad * 4.2 }
-}
-function orbit(f: number, rad: number, a: number): V3 {
-  const tilt = 0.1 + 0.32 * (((f * 0.618) % 1) - 0.3), dir = f * GOLD
-  const x = Math.cos(a) * rad, z = Math.sin(a) * rad
-  return [x, (x * Math.cos(dir) + z * Math.sin(dir)) * tilt, z]
-}
-function cell(f: number, F: number) {
-  const cols = Math.ceil(Math.sqrt(F)), rows = Math.ceil(F / cols), s = 1 / Math.max(cols, rows)
-  const row = Math.floor(f / cols)
-  return { x: ((f % cols) - (cols - 1) / 2 + (row % 2 ? 0.25 : -0.25)) * 2 * s, z: (row - (rows - 1) / 2) * 1.8 * s, s }
-}
-function hub(shape: Shape, f: number, F: number): V3 {
-  switch (shape) {
-    case 'universum': { const { rad, a } = arm(f, F, 0.5); return [Math.cos(a) * rad, 0.09, Math.sin(a) * rad] }
-    case 'gehirn': { const p = brain(sphereDir(f, F)); return [p[0] * 1.14, p[1] * 1.14, p[2] * 1.14] }
-    case 'planet': { const p = sphereDir(f, F); return [p[0] * 1.08, p[1] * 1.08, p[2] * 1.08] }
-    case 'zeitspirale': { const g = (f + 0.5) / F; return [Math.cos(f * GOLD) * (1.02 - g * 0.6), g * 1.8 - 0.85, Math.sin(f * GOLD) * (1.02 - g * 0.6)] }
-    case 'zellen': { const c = cell(f, F); return [c.x, c.s * 0.45, c.z] }
-    case 'umlaufbahnen': return orbit(f, 0.2 + (0.95 * (f + 0.5)) / F, f * GOLD)
-  }
-}
 
 interface P { f: number; to: V3; at: V3; r: number; born: number; kind: 'dust' | 'note' | 'hub'; name: string; file?: TFile; sx: number; sy: number; sz: number }
 
@@ -134,6 +16,10 @@ interface P { f: number; to: V3; at: V3; r: number; born: number; kind: 'dust' |
 export class Scene {
   pts: P[] = []
   private edges: [P, P][] = []
+  private form: Layout | null = null
+  shape: Shape | null = null
+  /** When the stars started to move to a new shape. Its lines appear once they are there. */
+  private since = -1e9
   private folders: string[] = []
   private sprites = new Map<number, HTMLCanvasElement>()
   yaw = 0.5
@@ -141,6 +27,8 @@ export class Scene {
   zoom = 1
   panX = 0
   panY = 0
+  /** How far the middle lies below that of the screen, as a part of its height. */
+  drop = 0
   focus = -1
   /** Width covered by the settings panel, so the scene can sit beside it. */
   inset = 0
@@ -149,7 +37,10 @@ export class Scene {
   /** 0 to 1 while the growth is playing, otherwise 1. */
   grow = 1
 
-  build(files: TFile[], pairs: [string, string][], shape: Shape, dust: number) {
+  /** `pages`: how much is in a file, for the towers of the city. */
+  build(files: TFile[], pairs: [string, string][], shape: Shape, dust: number, pages: (f: TFile) => number) {
+    if (this.shape && this.shape !== shape) this.since = performance.now()
+    this.shape = shape
     const old = new Map(this.pts.filter((p) => p.kind !== 'dust').map((p) => [p.kind + (p.file?.path ?? p.name), p.at]))
     const oldDust = this.pts.filter((p) => p.kind === 'dust')
     const by = new Map<string, TFile[]>()
@@ -158,22 +49,25 @@ export class Scene {
     if (!this.folders.length) this.folders = ['Noch leer']
     const F = this.folders.length
     const age = new Map([...files].sort((a, b) => a.stat.ctime - b.stat.ctime).map((f, i, all) => [f.path, all.length < 2 ? 0.5 : i / (all.length - 1)]))
+    const lists = this.folders.map((name) => by.get(name) ?? [])
+    const form = layout(shape, lists.map((l) => ({ size: l.map(pages), age: l.map((f) => age.get(f.path)!), key: l.map((f) => f.path) })))
+    this.form = form
     const pts: P[] = []
     const mk = (p: Omit<P, 'at' | 'sx' | 'sy' | 'sz'>, from?: V3) => pts.push({ ...p, at: [...(from ?? p.to)] as V3, sx: 0, sy: 0, sz: 0 })
     const r = rng(shape)
     for (let i = 0; i < dust; i++) {
       const f = i % F, g = r()
-      mk({ f, to: place(shape, f, F, r(), g, r), r: 0.35 + r() * 0.75, born: g, kind: 'dust', name: '' }, oldDust[i]?.at)
+      mk({ f, to: form.dust(f, r), r: 0.35 + r() * 0.75, born: g, kind: 'dust', name: '' }, oldDust[i]?.at)
     }
     const deg = new Map<string, number>()
     for (const [a, b] of pairs) { deg.set(a, (deg.get(a) ?? 0) + 1); deg.set(b, (deg.get(b) ?? 0) + 1) }
     this.folders.forEach((name, f) => {
-      const list = by.get(name) ?? []
+      const list = lists[f]
       list.forEach((file, i) => {
         const g = age.get(file.path)!
-        mk({ f, to: place(shape, f, F, (i + 0.5) / list.length, g, rng(file.path)), r: 2 + Math.min(3, Math.sqrt(deg.get(file.path) ?? 0)), born: g, kind: 'note', name: file.basename.replace(/^\d{4}-(\d\d)-(\d\d)(?= )/, (_, m, d) => `${+d}.${+m}.`), file }, old.get('note' + file.path))
+        mk({ f, to: form.note(f, i), r: 2 + Math.min(3, Math.sqrt(deg.get(file.path) ?? 0)), born: g, kind: 'note', name: file.basename.replace(/^\d{4}-(\d\d)-(\d\d)(?= )/, (_, m, d) => `${+d}.${+m}.`), file }, old.get('note' + file.path))
       })
-      mk({ f, to: hub(shape, f, F), r: 2.2, born: Math.min(1, ...list.map((x) => age.get(x.path)!)), kind: 'hub', name }, old.get('hub' + name))
+      mk({ f, to: form.hub(f), r: 2.2, born: Math.min(1, ...list.map((x) => age.get(x.path)!)), kind: 'hub', name }, old.get('hub' + name))
     })
     this.pts = pts
     const idx = new Map(pts.filter((p) => p.file).map((p) => [p.file!.path, p]))
@@ -201,29 +95,29 @@ export class Scene {
 
   find(path: string) { return this.pts.find((p) => p.file?.path === path) }
   hub(name: string) { return this.pts.find((p) => p.kind === 'hub' && p.name === name) }
+  private radius(w: number, h: number) { return Math.min((w - this.inset) * 0.4, h * 0.42) * this.zoom * FIT[this.shape ?? 'universum'] }
   /** Where a star will be on screen without the shift, for the way there. */
   spot(p: P, w: number, h: number) {
-    const R = Math.min((w - this.inset) * 0.4, h * 0.42) * this.zoom, [ax, ay, az] = p.at
+    const R = this.radius(w, h), [ax, ay, az] = p.at
     const x = ax * Math.cos(this.yaw) - az * Math.sin(this.yaw), z = ax * Math.sin(this.yaw) + az * Math.cos(this.yaw)
     const k = 3.4 / (3.4 - (ay * Math.sin(this.pitch) + z * Math.cos(this.pitch)))
-    return [(w - this.inset) / 2 + x * R * k, h / 2 - (ay * Math.cos(this.pitch) - z * Math.sin(this.pitch)) * R * k]
+    return [(w - this.inset) / 2 + x * R * k, h * (0.5 + this.drop) - (ay * Math.cos(this.pitch) - z * Math.sin(this.pitch)) * R * k]
   }
 
   draw(g: CanvasRenderingContext2D, w: number, h: number, o: { bright: number; size: number; names: boolean; avoid?: Box[]; notes?: boolean }, ease = 0.09) {
     const vw = w - this.inset
-    const R = Math.min(vw * 0.4, h * 0.42) * this.zoom
+    const R = this.radius(w, h)
     const [cy, sy, cp, sp] = [Math.cos(this.yaw), Math.sin(this.yaw), Math.cos(this.pitch), Math.sin(this.pitch)]
+    const see = (a: V3): V3 => {
+      const x = a[0] * cy - a[2] * sy, z = a[0] * sy + a[2] * cy, sz = a[1] * sp + z * cp, k = 3.4 / (3.4 - sz)
+      return [vw / 2 + this.panX + x * R * k, h * (0.5 + this.drop) + this.panY - (a[1] * cp - z * sp) * R * k, sz] // sz: towards the viewer
+    }
     g.clearRect(0, 0, w, h)
     const live = (p: P) => p.born <= this.grow
     for (const p of this.pts) {
       const a = p.at, t = p.to
       a[0] += (t[0] - a[0]) * ease; a[1] += (t[1] - a[1]) * ease; a[2] += (t[2] - a[2]) * ease
-      const x = a[0] * cy - a[2] * sy, z = a[0] * sy + a[2] * cy
-      const y = a[1] * cp - z * sp
-      p.sz = a[1] * sp + z * cp // towards the viewer
-      const k = 3.4 / (3.4 - p.sz)
-      p.sx = vw / 2 + this.panX + x * R * k
-      p.sy = h / 2 + this.panY - y * R * k
+      ;[p.sx, p.sy, p.sz] = see(a)
     }
     g.globalCompositeOperation = 'lighter'
     if (this.edges.length) {
@@ -234,18 +128,74 @@ export class Scene {
       g.stroke()
     }
     const unit = Math.max(0.55, Math.min(1.6, R / 330)) * o.size
-    for (const p of this.pts) {
-      if (!live(p)) continue
-      const depth = 0.55 + 0.45 * Math.max(-1, Math.min(1, p.sz))
-      const s = p.r * unit * (3.4 / (3.4 - p.sz)) * (p.kind === 'dust' ? 3.2 : 4.6)
-      g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? 0.75 : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1) * (this.glow && !this.glow.has(p.file?.path ?? '') ? 0.45 : 1)
-      g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
+    const now = performance.now(), here = ease === 1 ? 1 : Math.max(0, Math.min(1, (now - this.since - 500) / 900))
+    if (this.form && here) this.wires(g, see, here * o.bright, unit, now / 1000)
+    const stars = (front?: boolean) => {
+      for (const p of this.pts) {
+        if (!live(p) || (front !== undefined && p.sz > 0 !== front)) continue
+        const depth = 0.55 + 0.45 * Math.max(-1, Math.min(1, p.sz))
+        const s = p.r * unit * (3.4 / (3.4 - p.sz)) * (p.kind === 'dust' ? 3.2 : 4.6)
+        g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? 0.75 : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1) * (this.glow && !this.glow.has(p.file?.path ?? '') ? 0.45 : 1)
+        g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
+      }
     }
+    if (this.form?.hole && here) {
+      stars(false)
+      this.hole(g, see([0, 0, 0]), this.form.hole * R, here)
+      stars(true)
+    } else stars()
     g.globalCompositeOperation = 'source-over'
     const taken = [...(o.avoid ?? [])]
     if (this.glow) this.rings(g, taken)
     if (o.names) this.labels(g, live, taken, o.notes !== false && !this.glow)
     g.globalAlpha = 1
+  }
+
+  /** The lines of a shape, and the lights that run along them. */
+  private wires(g: CanvasRenderingContext2D, see: (a: V3) => V3, bright: number, unit: number, now: number) {
+    const dim = this.glow ? 0.45 : 1
+    g.lineWidth = Math.max(0.7, Math.min(1.6, unit))
+    g.lineJoin = 'round'
+    let key = ''
+    // Lines of one colour that follow each other are drawn in one go, which is a lot faster.
+    for (const l of this.form!.lines) {
+      if (l.born > this.grow) continue
+      if (`${l.f} ${l.a}` !== key) {
+        if (key) g.stroke()
+        key = `${l.f} ${l.a}`
+        g.strokeStyle = `hsl(${hue(l.f)} 85% 66%)`
+        g.globalAlpha = Math.min(1, l.a * bright) * dim * (this.focus >= 0 && l.f !== this.focus ? 0.15 : 1)
+        g.beginPath()
+      }
+      l.p.forEach((p, i) => { const [x, y] = see(p); if (i) g.lineTo(x, y); else g.moveTo(x, y) })
+    }
+    if (key) g.stroke()
+    g.globalAlpha = Math.min(1, bright) * dim
+    this.form!.lines.forEach((l, i) => {
+      if (!l.pulse || l.born > this.grow || (this.focus >= 0 && l.f !== this.focus)) return
+      for (const more of [0, 0.5]) {
+        const t = (((now * l.pulse + i * 0.37 + more) % 1) + 1) % 1, [x, y, z] = see(along(l.p, t)), s = 9 * unit * (3.4 / (3.4 - z))
+        g.drawImage(this.sprite(l.f), x - s, y - s, s * 2, s * 2)
+      }
+    })
+  }
+  /** Light bends around the dark sphere, so it has a bright rim from every side. */
+  private hole(g: CanvasRenderingContext2D, [x, y]: V3, r: number, bright: number) {
+    const rim = g.createRadialGradient(x, y, r * 0.9, x, y, r * 1.9), h = hue(GOLD_LIGHT)
+    rim.addColorStop(0, `hsl(${h} 100% 88% / .95)`)
+    rim.addColorStop(0.16, `hsl(${h - 8} 100% 65% / .55)`)
+    rim.addColorStop(1, `hsl(${h - 20} 100% 50% / 0)`)
+    g.globalAlpha = bright
+    g.fillStyle = rim
+    g.beginPath()
+    g.arc(x, y, r * 1.9, 0, 7)
+    g.fill()
+    g.globalCompositeOperation = 'source-over'
+    g.fillStyle = '#020308'
+    g.beginPath()
+    g.arc(x, y, r, 0, 7)
+    g.fill()
+    g.globalCompositeOperation = 'lighter'
   }
 
   private rings(g: CanvasRenderingContext2D, taken: Box[]) {
@@ -304,7 +254,7 @@ export class Scene {
   }
   /** The angle that shows a shape best. */
   face(shape: Shape) {
-    const [yaw, pitch] = { universum: [0.4, 0.85], gehirn: [1.15, 0.2], planet: [0.5, 0.3], zeitspirale: [0.5, 0.25], zellen: [0.2, 0.8], umlaufbahnen: [0.5, 0.42] }[shape]
+    const [yaw, pitch] = FACE[shape]
     Object.assign(this, { yaw, pitch, zoom: 1, panX: 0, panY: 0, focus: -1 })
   }
   counts() { return [this.pts.filter((p) => p.kind === 'note').length, this.edges.length] }
@@ -328,15 +278,16 @@ export class Sky {
   readonly el = createDiv('brain-sky')
   private canvas = noSwipe(this.el.createEl('canvas')) as HTMLCanvasElement
   private raf = 0
-  private shape: Shape | null = null
+  private from: [TFile[], [string, string][]] = [[], []]
   private trip: { p: P | null; zoom: number; x: number; y: number; start: number; ms: number; from: number[]; yaw: number; turn: number; done: () => void } | null = null
   /** What lies over the galaxy, so that names don't end up behind it. */
   private avoid: Box[] = []
   /** Stays on the star it flew to until it is sent home. */
   private held = false
+  private fresh = true
   private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  constructor(private o: () => UniverseSettings, tap: (f: TFile | null) => void) {
+  constructor(private o: () => UniverseSettings, private pages: (f: TFile) => number, tap: (f: TFile | null) => void) {
     const c = this.canvas
     let from: { id: number; x: number; y: number; moved: number } | null = null
     c.addEventListener('pointerdown', (e) => { from ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 } })
@@ -361,9 +312,9 @@ export class Sky {
   }
   get flying() { return !!this.trip }
   show(host: HTMLElement, files: TFile[], pairs: [string, string][]) {
-    const { shape } = this.o()
-    this.scene.build(files, pairs, shape, 1500)
-    if (shape !== this.shape) { this.scene.face(shape); this.shape = shape }
+    if (!this.scene.shape) this.scene.face(this.o().shape)
+    this.from = [files, pairs]
+    this.build()
     host.prepend(this.el)
     cancelAnimationFrame(this.raf)
     let last = 0, frame = 0
@@ -376,11 +327,18 @@ export class Sky {
       last = t
       if (this.canvas.clientHeight !== h0) this.canvas.style.height = `${h0}px`
       if (!this.trip && !this.held && !this.still) this.scene.yaw += dt * 0.05 * this.o().speed
+      const { shape } = this.o(), tilt = FACE[shape][1]
+      if (shape !== this.scene.shape) this.build() // chosen here or in the full view
+      this.scene.pitch += (tilt - this.scene.pitch) * 0.08
+      // Into the free space: below the question, or above the pictures of the shapes.
+      const drop = host.hasClass('flying') || host.hasClass('asked') ? 0 : host.hasClass('forms') ? -0.09 : 0.12
+      this.scene.drop = this.fresh ? drop : this.scene.drop + (drop - this.scene.drop) * 0.08
+      this.fresh = false
       const { g, w, h } = fitCanvas(this.canvas)
       this.move(w, h)
       if (frame % 20 < 2) {
         const c = this.canvas.getBoundingClientRect()
-        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll('.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start'), (e): Box => {
+        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll('.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start, .brain-forms'), (e): Box => {
           const r = e.getBoundingClientRect()
           return [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]
         }).filter((b) => b[2] > b[0])
@@ -390,6 +348,7 @@ export class Sky {
     }
     this.raf = requestAnimationFrame(loop)
   }
+  private build() { this.scene.build(...this.from, this.o().shape, 1500, this.pages) }
   stop() { cancelAnimationFrame(this.raf); this.land() }
   private move(w: number, h: number) {
     const s = this.scene, m = this.trip
@@ -453,6 +412,24 @@ export class Sky {
   }
 }
 
+/** All shapes as small pictures. A tap takes one, and every open view follows by itself. */
+export function shapePicker(host: HTMLElement, plugin: BrainPlugin) {
+  const o = plugin.settings.universe, grid = host.createDiv('brain-shapes'), files = notesOf(plugin.app).slice(0, 300)
+  for (const s of Object.keys(SHAPES) as Shape[]) {
+    const b = grid.createEl('button', { cls: s === o.shape ? 'on' : '' }), c = b.createEl('canvas')
+    b.createSpan({ text: SHAPES[s][0] })
+    const sc = new Scene()
+    sc.build(files, [], s, 700, (f) => plugin.pdf.pages(f))
+    sc.face(s)
+    requestAnimationFrame(() => { const { g, w, h } = fitCanvas(c); sc.draw(g, w, h, { bright: 1.3, size: 0.45, names: false }, 1) })
+    b.onclick = () => {
+      o.shape = s
+      void plugin.saveSettings()
+      grid.findAll('button').forEach((x) => x.toggleClass('on', x === b))
+    }
+  }
+}
+
 export class UniverseView extends ItemView {
   private scene = new Scene()
   private canvas!: HTMLCanvasElement
@@ -488,6 +465,7 @@ export class UniverseView extends ItemView {
     this.touch()
     this.scene.face(this.o.shape)
     this.rebuild()
+    void this.plugin.pdf.ready().then(() => { this.stale = true })
     const again = debounce(() => { this.stale = true }, 1500, true)
     this.registerEvent(this.app.metadataCache.on('resolved', again))
     this.registerEvent(this.app.vault.on('create', again))
@@ -496,6 +474,7 @@ export class UniverseView extends ItemView {
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop)
       if (!this.canvas.isShown() || !this.canvas.clientWidth) { this.last = t; return } // hidden tab: save battery
+      if (this.scene.shape !== this.o.shape) { this.scene.face(this.o.shape); this.stale = true; this.renderPanel() }
       if (this.stale) this.rebuild()
       const dt = Math.min(0.05, (t - this.last) / 1000)
       this.last = t
@@ -515,7 +494,7 @@ export class UniverseView extends ItemView {
 
   private rebuild() {
     this.stale = false
-    this.scene.build(notesOf(this.app), links(this.app), this.o.shape, 2600)
+    this.scene.build(notesOf(this.app), links(this.app), this.o.shape, 2600, (f) => this.plugin.pdf.pages(f))
     const [n, l] = this.scene.counts()
     this.info.setText(`${n} Notizen, ${l} Verbindungen. Ziehen dreht, zwei Finger zoomen und verschieben, Tippen öffnet.`)
   }
@@ -529,17 +508,7 @@ export class UniverseView extends ItemView {
     x.onclick = () => p.removeClass('open')
     p.createDiv({ cls: 'brain-label', text: 'Form' })
     p.createDiv({ cls: 'brain-dim', text: SHAPES[o.shape][1] })
-    const grid = p.createDiv('brain-shapes')
-    for (const s of Object.keys(SHAPES) as Shape[]) {
-      const b = grid.createEl('button', { cls: s === o.shape ? 'on' : '' })
-      const c = b.createEl('canvas')
-      b.createSpan({ text: SHAPES[s][0] })
-      const sc = new Scene()
-      sc.build(notesOf(this.app).slice(0, 300), [], s, 900)
-      sc.face(s)
-      requestAnimationFrame(() => { const { g, w, h } = fitCanvas(c); sc.draw(g, w, h, { bright: 1.3, size: 0.45, names: false }, 1) })
-      b.onclick = () => { o.shape = s; void this.plugin.saveSettings(); this.scene.face(s); this.renderPanel(); this.rebuild() }
-    }
+    shapePicker(p, this.plugin)
     p.createDiv({ cls: 'brain-label', text: 'Darstellung' })
     const slider = (name: string, key: 'bright' | 'size' | 'speed', max: number) => {
       const row = p.createDiv('brain-row')

@@ -8,7 +8,8 @@ import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, t
 import { MAIN, ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
 import { SortModal } from './sort'
-import { SHAPES, UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
+import { SHAPES } from './shapes'
+import { UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
 
 const VIEW_SIDE = 'brain-side'
 
@@ -36,7 +37,7 @@ interface Settings {
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
-  universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
+  universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
   chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', exams: {}, backup: '',
 })
 

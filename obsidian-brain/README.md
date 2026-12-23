@@ -1,6 +1,6 @@
 # Brain für Obsidian
 
-Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in sechs Formen (Galaxie, Gehirn, Planet, Zeitspirale, Zellen, Umlaufbahnen), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Claude, Aufgaben, Lernkarten und Fokus-Timer.
+Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in sieben Formen (Universum, Gehirn, Platine, Stadt, Baum, DNA, Schwarzes Loch), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Claude, Aufgaben, Lernkarten und Fokus-Timer.
 
 ## Am iPad installieren
 
@@ -68,6 +68,18 @@ Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stun
 | `Physik Test` | Lernplan, Unterlagen und Lernkarten für den Test |
 
 Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
+
+Über **Form** wechselst du das Aussehen:
+
+| Form | Was du siehst |
+|---|---|
+| Universum | die Fächer in Spiralarmen |
+| Gehirn | jedes Fach als Hirnregion |
+| Platine | jedes Fach ein Chip, die Notizen sind seine Lötpunkte |
+| Stadt | jedes Fach ein Viertel, mehr Seiten geben höhere Türme |
+| Baum | jedes Fach ein Ast, der mit jeder Notiz dichter wird |
+| DNA | jede Notiz eine Sprosse, die neuesten oben |
+| Schwarzes Loch | die neuesten Notizen sind der Mitte am nächsten |
 
 ## Lernen
 
