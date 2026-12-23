@@ -1,6 +1,7 @@
 // Which subject a handwritten note belongs to, and how it is named: "Physik/2026-12-23 Physik Optik.mitschrift".
-import { App, Modal, TFile, TFolder } from 'obsidian'
-import { INK_EXT, cleanName, filesOf, freePath, iso, parseIso, topFolder } from './data'
+import { App, Modal, TFile, TFolder, setIcon } from 'obsidian'
+import { INK_EXT, cleanName, filesOf, freePath, iso, notesOf, parseIso, topFolder } from './data'
+import { hue } from './shapes'
 import type BrainPlugin from './main'
 
 /** The start of a lesson that was written down: subject, day of the week, minute of the day. */
@@ -63,22 +64,52 @@ export function lessonAt(plan: Slot[], now = new Date()) {
 /** The next lesson that hasn't started yet today. */
 export const nextLesson = (plan: Slot[], now = new Date()) => plan.find((s) => s.day === now.getDay() && s.from > minutes(now))
 
+const ICONS: Record<string, string> = {
+  deutsch: 'book-open', englisch: 'languages', mathe: 'sigma', physik: 'atom', dic: 'binary', fsst: 'code', hwe: 'circuit-board', ksn: 'network', mtrs: 'gauge',
+  labor: 'flask-conical', werkstätte: 'wrench', geografie: 'globe', geschichte: 'landmark', biologie: 'leaf', chemie: 'test-tube', musik: 'music', sport: 'dumbbell', religion: 'sun', wirtschaft: 'trending-up', recht: 'scale', kunst: 'palette', informatik: 'monitor',
+}
+/** Gives an element the colour that this subject has in the galaxy. */
+export function tint(app: App, el: HTMLElement, subject: string) {
+  const folders = [...new Set(notesOf(app).map(topFolder))].sort((a, b) => a.localeCompare(b)), i = folders.indexOf(subject)
+  el.style.setProperty('--h', String(Math.round(hue(Math.max(0, i)))))
+  return el
+}
+/** The sign of a subject. One that Brain doesn't know gets its first letter. */
+export function badge(host: HTMLElement, subject: string) {
+  const s = host.createSpan('brain-badge')
+  setIcon(s, ICONS[subject.toLowerCase()] ?? '')
+  if (!s.querySelector('svg')) s.setText(subject.slice(0, 1).toUpperCase())
+  return s
+}
+/** Every subject as a tile. `first` stands above the others, with what is said about it. */
+export function subjectTiles(host: HTMLElement, plugin: BrainPlugin, first: { subject: string; title: string; why: string } | null, rest: string, done: (subject: string) => void) {
+  const { app } = plugin, { list } = likely(subjects(app), plugin.settings.lessons), grid = host.createDiv('brain-pick')
+  const count = new Map<string, number>()
+  for (const f of notesOf(app)) if (f.path !== `${topFolder(f)}/${topFolder(f)}.md`) count.set(topFolder(f), (count.get(topFolder(f)) ?? 0) + 1)
+  const tile = (s: string, title: string, sub: string, cls = '') => {
+    const b = tint(app, grid.createEl('button', { cls: `tile ${cls}`, attr: { 'data-subject': s } }), s)
+    badge(b, s)
+    const t = b.createDiv('text')
+    t.createEl('b', { text: title })
+    t.createEl('small', { text: sub })
+    b.onclick = () => done(s)
+    return b
+  }
+  if (first) {
+    setIcon(tile(first.subject, first.title, first.why, 'sure').createSpan('go'), 'arrow-right')
+    grid.createDiv({ cls: 'brain-label wide', text: rest })
+  }
+  for (const s of list) if (s !== first?.subject) { const n = count.get(s) ?? 0; tile(s, s, n ? `${n} ${n === 1 ? 'Notiz' : 'Notizen'}` : 'noch leer') }
+  grid.createEl('button', { cls: 'none', text: 'Ohne Fach' }).onclick = () => done('')
+}
+
 export class SubjectModal extends Modal {
   constructor(private plugin: BrainPlugin, private heading: string, private done: (subject: string) => void) { super(plugin.app) }
   onOpen() {
-    const { sure, list } = likely(subjects(this.app), this.plugin.settings.lessons)
+    const { sure } = likely(subjects(this.app), this.plugin.settings.lessons)
+    this.modalEl.addClass('brain-sheet')
     this.titleEl.setText(this.heading)
-    const grid = this.contentEl.createDiv('brain-pick')
-    const add = (text: string, value: string, cls = '') => {
-      const b = grid.createEl('button', { text, cls })
-      b.onclick = () => { this.close(); this.done(value) }
-      return b
-    }
-    for (const s of list) {
-      const b = add(s, s, s === sure ? 'mod-cta sure' : '')
-      if (s === sure) b.createEl('small', { text: 'hattest du sonst um diese Zeit' })
-    }
-    add('Ohne Fach', '', 'none')
+    subjectTiles(this.contentEl, this.plugin, sure ? { subject: sure, title: sure, why: 'hattest du sonst um diese Zeit' } : null, 'Oder ein anderes Fach', (s) => { this.close(); this.done(s) })
   }
   onClose() { this.contentEl.empty() }
 }

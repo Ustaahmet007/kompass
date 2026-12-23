@@ -1,9 +1,9 @@
 // "Hinzufügen": something new from the iPad, into the right subject and there into the right notebook.
 import { Modal, Notice, TFile, setIcon } from 'obsidian'
 import { INK_EXT, chooseFiles, cleanName, ensureFolder, freePath, iso } from './data'
-import { notesFor, when } from './ask'
+import { clock, notesFor, when } from './ask'
 import { addTo, inkFrom, noteOn } from './ink'
-import { lessonAt, likely, nameFor, niceDay, readPlan, subjects, topicOf } from './lessons'
+import { lessonAt, nameFor, niceDay, readPlan, subjectTiles, subjects, tint, topicOf } from './lessons'
 import type BrainPlugin from './main'
 
 const isImage = (f: File) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name)
@@ -38,6 +38,7 @@ export class AddModal extends Modal {
   constructor(private plugin: BrainPlugin) { super(plugin.app) }
   onOpen() {
     this.contentEl.addClass('brain-app', 'brain-modal')
+    this.modalEl.addClass('brain-sheet')
     this.subject()
   }
   onClose() { this.contentEl.empty() }
@@ -46,41 +47,42 @@ export class AddModal extends Modal {
     const { app, plugin } = this, el = this.contentEl, all = subjects(app)
     el.empty()
     if (!all.length) return this.place('')
-    const said = lessonAt(readPlan(plugin.settings.plan))?.subject.toLowerCase(), now = all.find((s) => s.toLowerCase() === said)
+    const slot = lessonAt(readPlan(plugin.settings.plan)), now = all.find((s) => s.toLowerCase() === slot?.subject.toLowerCase())
     this.titleEl.setText(now ? `Ist das für ${now}?` : 'Für welches Fach?')
-    const grid = el.createDiv('brain-pick')
-    if (now) {
-      const b = grid.createEl('button', { text: `Ja, für ${now}`, cls: 'mod-cta sure' })
-      b.createEl('small', { text: 'hast du gerade' })
-      b.onclick = () => this.place(now)
-      grid.createDiv({ cls: 'brain-label wide', text: 'Nein, für ein anderes Fach' })
-    }
-    for (const s of likely(all, plugin.settings.lessons).list) if (s !== now) grid.createEl('button', { text: s }).onclick = () => this.place(s)
-    grid.createEl('button', { cls: 'none', text: 'Ohne Fach' }).onclick = () => this.place('')
+    subjectTiles(el, plugin, now ? { subject: now, title: `Ja, für ${now}`, why: `laut Stundenplan bis ${clock(slot!.to)}` } : null, 'Nein, für ein anderes Fach', (s) => this.place(s))
   }
 
   private place(subject: string) {
     const { app } = this, el = this.contentEl
     el.empty()
     this.titleEl.setText(subject ? `Wohin in ${subject}?` : 'Was möchtest du hinzufügen?')
-    const row = (icon: string, name: string, sub: string, fn: () => void) => {
-      const b = el.createEl('button', 'brain-place')
-      setIcon(b.createSpan(), icon)
-      const t = b.createDiv()
+    if (subjects(app).length) {
+      const back = el.createEl('button', 'brain-back')
+      setIcon(back.createSpan(), 'chevron-left')
+      back.createSpan({ text: 'Anderes Fach' })
+      back.onclick = () => this.subject()
+    }
+    const list = tint(app, el.createDiv('brain-places'), subject)
+    const row = (icon: string, name: string, sub: string, fn: () => void, cls = '') => {
+      const b = list.createEl('button', `brain-place ${cls}`)
+      setIcon(b.createSpan('brain-badge'), icon)
+      const t = b.createDiv('text')
       t.createEl('b', { text: name })
-      t.createDiv({ cls: 'brain-dim', text: sub })
+      t.createEl('small', { text: sub })
+      setIcon(b.createSpan('go'), cls ? 'plus' : 'chevron-right')
       b.onclick = fn
     }
-    row('file-plus', 'Als eigene Datei', 'PDF, Foto oder andere Datei', () => chooseFiles(el, '', (files) => void this.own(subject, files)))
+    row('file-plus', 'Als eigene Datei', 'PDF, Foto oder andere Datei', () => chooseFiles(el, '', (files) => void this.own(subject, files)), 'new')
     if (!subject) return
     const ink = notesFor(app, subject).filter((f) => f.extension === INK_EXT), names = new Set(ink.map((f) => topicOf(f)))
     // A PDF that was already written on is there as a note, under the same name.
     const pdfs = notesFor(app, subject).filter((f) => f.extension === 'pdf' && !f.path.includes('/Anhänge/') && !names.has(f.basename) && !names.has(f.basename.replace(`${subject} `, '')))
     const label = (f: TFile) => (f.extension === 'pdf' ? f.basename : topicOf(f) || 'Mitschrift')
-    const first = (f: TFile) => { const n = f.extension === 'pdf' ? f.basename : topicOf(f); return /mitschrift/i.test(n) ? 0 : /haus(ü|ue)bung|(^|\s)hü(\s|$)/i.test(n) ? 1 : 2 }
-    const list = [...pdfs, ...ink].sort((a, b) => first(a) - first(b) || when(b).localeCompare(when(a)))
-    if (list.length) el.createDiv({ cls: 'brain-label', text: 'Hinten anhängen an' })
-    for (const f of list) row(f.extension === 'pdf' ? 'file-text' : 'pencil', label(f), f.extension === 'pdf' ? 'PDF-Heft, das Original bleibt gleich' : `Mitschrift vom ${niceDay(when(f))}`,
+    /** Lesson notes first, then homework, then the rest. */
+    const kind = (f: TFile) => { const n = f.extension === 'pdf' ? f.basename : topicOf(f); return /mitschrift/i.test(n) ? 0 : /haus(ü|ue)bung|(^|\s)hü(\s|$)/i.test(n) ? 1 : 2 }
+    const books = [...pdfs, ...ink].sort((a, b) => kind(a) - kind(b) || when(b).localeCompare(when(a)))
+    if (books.length) list.createDiv({ cls: 'brain-label', text: 'Oder hinten anhängen an' })
+    for (const f of books) row(['notebook-pen', 'house', f.extension === 'pdf' ? 'file-text' : 'pencil'][kind(f)], label(f), f.extension === 'pdf' ? 'PDF, das Original bleibt gleich' : `Mitschrift vom ${niceDay(when(f))}`,
       () => chooseFiles(el, 'application/pdf,image/*', (files) => void this.append(subject, f, files)))
   }
   private async own(subject: string, files: File[]) {
