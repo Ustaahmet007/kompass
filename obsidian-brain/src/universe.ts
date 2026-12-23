@@ -396,9 +396,9 @@ export class Sky {
     if (!m) return
     const x = m.ms ? Math.min(1, (performance.now() - m.start) / m.ms) : 1
     const smooth = (a: number, b: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-    // First it turns, then it dives in. The two overlap a little, so that it stays one movement.
-    s.yaw = m.yaw + m.turn * smooth(0, m.p ? 0.72 : 1)
-    const k = smooth(m.p ? 0.5 : 0, 1)
+    // First it turns, then it dives in. Close up a turn looks much wilder, so they only overlap at the very end.
+    s.yaw = m.yaw + m.turn * smooth(0, m.p ? 0.74 : 1)
+    const k = smooth(m.p ? 0.6 : 0, 1)
     s.zoom = m.from[0] * (m.zoom / m.from[0]) ** k
     if (m.p) {
       const [sx, sy] = s.spot(m.p, w, h)
@@ -414,19 +414,20 @@ export class Sky {
     if (m && !m.p) { s.zoom = 1; s.panX = s.panY = 0 }
     m?.done()
   }
-  /** Turns the short way round. `more`: extra time for a whole half turn. */
-  private go(p: P | null, zoom: number, x: number, y: number, ms: number, more = 0) {
+  /** Turns the short way round, or with `far` the long one, but never more than three quarters. */
+  private go(p: P | null, zoom: number, x: number, y: number, ms: number, far = false) {
     const s = this.scene, TURN = Math.PI * 2, from = [s.zoom, s.panX, s.panY]
     this.land()
     let turn = 0
     if (p) {
       // The angle at which the star is right in front.
       turn = (((Math.atan2(p.at[0], p.at[2]) - s.yaw) % TURN) + TURN) % TURN
-      if (turn > Math.PI) turn -= TURN
+      if (turn > Math.PI !== far) turn -= TURN
+      turn = Math.max(-TURN * 0.75, Math.min(TURN * 0.75, turn))
       if (this.still) turn = 0
     }
     this.held = !!p
-    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms + (more * Math.abs(turn)) / Math.PI, from, yaw: s.yaw, turn, done } })
+    return new Promise<void>((done) => { this.trip = { p, zoom, x, y, start: performance.now(), ms: this.still ? 0 : ms, from, yaw: s.yaw, turn, done } })
   }
   /** Flies to a note and lands on it. */
   async to(f: TFile) {
@@ -434,7 +435,8 @@ export class Sky {
     if (!p) return
     this.scene.focus = -1
     this.scene.glow = new Set([f.path])
-    await this.go(p, 4, 0.5, 0.5, 1200, 700)
+    // Chosen from the answers, the galaxy has already turned to it.
+    await (this.held ? this.go(p, 4, 0.5, 0.5, 1300) : this.go(p, 4, 0.5, 0.5, 2700, true))
   }
   /** Turns to a subject, or to several notes that shine. */
   look(subject: string | null, files: TFile[]) {
