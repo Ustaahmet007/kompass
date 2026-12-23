@@ -57,6 +57,10 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Mitschreiben
 
+**Mitschreiben** fragt nur nach dem Fach und legt die Mitschrift mit Datum in dessen Ordner. Das Fach, das du sonst um diese Zeit hattest, steht oben. Gibt es heute schon eine, geht es dort weiter. Das **Thema** über der Seite ist freiwillig und wird Teil des Namens.
+
+**Mitschriften** zeigt alles nach Fach und Datum mit Vorschau. Die Suche findet eigene Mitschriften über Fach, Thema und Datum, Goodnotes-Hefte auch über ihren Inhalt.
+
 - Der Stift schreibt, ein Finger scrollt, zwei Finger zoomen. Ohne Stift: oben auf die Hand tippen, dann schreibt der Finger.
 - Über das Blatt mit dem Plus kommen Fotos, Kamerabilder und PDFs hinein, auf denen du weiterschreiben kannst.
 - Unter den drei Punkten: Papier, dunkles Papier, Seite löschen und „In Text umwandeln (Claude)". Erst danach findet die Recherche deine Handschrift.

@@ -52,6 +52,12 @@ function similar(text: string, word: string) {
   return -1
 }
 
+/** Names of handwritten notes start with the day. "23.12." and "Dezember" find it as well. */
+const spoken = (name: string) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)\b/.exec(name)
+  return m ? ` ${+m[3]}.${+m[2]}.${m[1]} ${new Date(+m[1], +m[2] - 1, 1).toLocaleDateString('de-DE', { month: 'long' })}` : ''
+}
+
 /** Every word has to occur in the title or text. Matches in the title count much more. PDFs are read on the first search. */
 export async function search(app: App, query: string, pdf: PdfIndex, onRead?: (nr: number, of: number) => void, signal?: AbortSignal): Promise<Hit[]> {
   const words = fold(query).split(/\s+/).filter(Boolean)
@@ -72,7 +78,7 @@ export async function search(app: App, query: string, pdf: PdfIndex, onRead?: (n
         return { at, n: n || (at < 0 ? 0 : 0.4) } // a similar word counts less than the word itself
       })
     })
-    const title = fold(file.basename), path = fold(file.path)
+    const title = fold(file.basename + spoken(file.basename)), path = fold(file.path)
     let score = 0
     const all = words.every((w, i) => {
       const n = Math.min(found.reduce((sum, p) => sum + p[i].n, 0), 20)

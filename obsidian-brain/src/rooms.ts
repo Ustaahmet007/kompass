@@ -1,14 +1,17 @@
 import { Component, ItemView, MarkdownRenderer, Notice, TFile, ViewStateResult, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import {
-  Card, Task, addDays, addTask, cards, daysUntil, diaryPath, ensureFolder, finishTask, hash, isExam, iso, links, noSwipe, notesOf, openTasks, pad, parseIso, projects, relDays, topFolder,
+  Card, INK_EXT, Task, addDays, addTask, cards, daysUntil, diaryPath, ensureFolder, finishTask, hash, isExam, iso, links, noSwipe, notesOf, openTasks, pad, parseIso, projects, relDays, topFolder,
 } from './data'
 import { Hit, search } from './search'
+import { SubjectModal, dayOf, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
+import { preview } from './ink'
 import { fitCanvas } from './universe'
 import type BrainPlugin from './main'
 
 export const VIEW_ROOM = 'brain-room'
 export const ROOMS = {
   zentrale: ['Zentrale', 'aperture'],
+  mitschriften: ['Mitschriften', 'book-open'],
   projekte: ['Projekt-Labor', 'flask-conical'],
   recherche: ['Recherche', 'scan-search'],
   aufgaben: ['Aufgaben', 'list-checks'],
@@ -21,7 +24,7 @@ export type Room = keyof typeof ROOMS
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Rooms that show what is in the notes and so change with them. */
-const LIVE: Room[] = ['zentrale', 'projekte', 'aufgaben']
+const LIVE: Room[] = ['zentrale', 'mitschriften', 'projekte', 'aufgaben']
 
 export class RoomView extends ItemView {
   private room: Room = 'zentrale'
@@ -32,6 +35,8 @@ export class RoomView extends ItemView {
   private run = 0
   private md = new Component()
   private query = ''
+  /** The subject whose handwritten notes are shown, or all. */
+  private subject: string | null = null
   /** The day on screen, and whether the notes changed while nobody was looking. */
   private day = ''
   private stale = false
@@ -67,6 +72,9 @@ export class RoomView extends ItemView {
     }
     this.registerEvent(this.app.metadataCache.on('resolved', changed))
     this.registerEvent(this.app.vault.on('delete', changed))
+    this.registerEvent(this.app.vault.on('rename', changed))
+    // Obsidian doesn't look into handwritten notes, so nobody else reports a change there.
+    for (const f of [this.app.vault.on('create', (x) => { if (x instanceof TFile && x.extension === INK_EXT) changed() }), this.app.vault.on('modify', (x) => { if (x instanceof TFile && x.extension === INK_EXT) changed() })]) this.registerEvent(f)
     this.registerEvent(this.app.workspace.on('layout-change', check))
     this.registerEvent(this.app.workspace.on('active-leaf-change', check))
     this.registerInterval(window.setInterval(check, 5000))
@@ -323,6 +331,65 @@ export class RoomView extends ItemView {
     return i
   }
 
+  // ---------- Mitschriften ----------
+  private async mitschriften(run: number) {
+    const { app, plugin } = this
+    this.title('Mitschriften', 'Alles, was du geschrieben hast, das Neueste zuerst. Die Suche geht auch durch deine Goodnotes-Hefte. Sie findet Fach, Thema und Datum, zum Beispiel „Physik 23.12.".')
+    this.input(this.body, 'Suchen: Fach, Thema, Datum oder Wort', 'search', (v) => { this.query = v; void this.go('recherche') })
+    const all = inkFiles(app)
+    const pdfs = app.vault.getFiles().filter((f) => f.extension === 'pdf')
+    const names = [...new Set([...subjects(app), ...all.map(subjectOf)])].filter((s) => s && (all.some((f) => subjectOf(f) === s) || pdfs.some((f) => subjectOf(f) === s)))
+    if (this.subject && !names.includes(this.subject)) this.subject = null
+    const chips = this.body.createDiv('brain-chips left')
+    const plus = chips.createEl('button', { cls: 'main', text: 'Mitschreiben' })
+    plus.onclick = () => void plugin.ink()
+    for (const s of [null, ...names]) {
+      const b = chips.createEl('button', { text: s ?? 'Alle', cls: s === this.subject ? 'on' : '' })
+      b.onclick = () => { this.subject = s; this.draw() }
+    }
+    const list = all.filter((f) => !this.subject || subjectOf(f) === this.subject)
+    if (!list.length) this.body.createDiv({ cls: 'brain-empty', text: 'Hier gibt es noch keine Mitschrift.' })
+    // Previews are drawn when they come into view: a year of lessons is a lot of paper.
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) {
+        io.unobserve(e.target)
+        const f = app.vault.getAbstractFileByPath((e.target as HTMLElement).dataset.path!)
+        if (f instanceof TFile && run === this.run) void preview(app, f, e.target as HTMLCanvasElement)
+      }
+    }, { root: this.contentEl, rootMargin: '200px 0px' })
+    this.md.register(() => io.disconnect())
+    let month = ''
+    for (const f of list) {
+      const day = dayOf(f)
+      if (day.slice(0, 7) !== month) {
+        month = day.slice(0, 7)
+        this.body.createDiv({ cls: 'brain-label', text: parseIso(day).toLocaleDateString('de-AT', { month: 'long', year: 'numeric' }) })
+      }
+      const r = this.body.createDiv('brain-lesson')
+      const c = r.createEl('canvas')
+      c.dataset.path = f.path
+      io.observe(c)
+      const t = r.createDiv('brain-grow')
+      t.createEl('b', { text: topicOf(f) || subjectOf(f) || 'Ohne Fach' })
+      t.createDiv({ cls: 'brain-dim', text: [niceDay(day), topicOf(f) && subjectOf(f)].filter(Boolean).join(' · ') })
+      const move = r.createEl('button', { cls: 'brain-tool', attr: { 'aria-label': 'In ein anderes Fach' } })
+      setIcon(move, 'folder-input')
+      move.onclick = (e) => {
+        e.stopPropagation()
+        new SubjectModal(plugin, 'In welches Fach?', (s) => void file(app, f, s, topicOf(f)).then(() => this.draw(true))).open()
+      }
+      r.onclick = () => this.show(f)
+    }
+    const old = this.subject ? pdfs.filter((f) => subjectOf(f) === this.subject).sort((a, b) => a.basename.localeCompare(b.basename)) : []
+    if (old.length) this.body.createDiv({ cls: 'brain-label', text: 'Hefte und PDFs' })
+    for (const f of old) {
+      const r = this.body.createDiv('brain-lesson')
+      setIcon(r.createSpan('pdf'), 'file-text')
+      r.createEl('b', { text: f.basename, cls: 'brain-grow' })
+      r.onclick = () => this.show(f)
+    }
+  }
+
   // ---------- Projekte ----------
   private async projekte(run: number) {
     const tasks = await openTasks(this.app)
@@ -347,7 +414,7 @@ export class RoomView extends ItemView {
 
   // ---------- Recherche ----------
   private async recherche(run: number) {
-    this.title('Recherche', 'Gib ein Thema ein. Das Brain sucht in Notizen, PDFs und Handschrift aus Goodnotes und zeigt, wie die Fundstellen zusammenhängen. Eigene Mitschriften findet es, sobald sie in Text umgewandelt sind.')
+    this.title('Recherche', 'Gib ein Thema ein. Das Brain sucht in Notizen, PDFs und Handschrift aus Goodnotes und zeigt, wie die Fundstellen zusammenhängen. Eigene Mitschriften findet es über Fach, Thema und Datum, ihren Inhalt erst, wenn sie in Text umgewandelt sind.')
     const find = (v: string) => {
       this.query = v
       const s = this.plugin.settings

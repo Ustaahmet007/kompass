@@ -2,6 +2,7 @@ import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, T
 import { INK_EXT, chooseFile, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { InkView, VIEW_INK, newInk } from './ink'
+import { Lesson, SubjectModal, subjects } from './lessons'
 import { ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
 import { SortModal } from './sort'
@@ -22,11 +23,13 @@ interface Settings {
   focus: { end: number; min: number; log: Record<string, number> }
   /** The PDFs in the order of the last copied list, and the last moves as new and old path. */
   sort: { list: string[]; undo: [string, string][] }
+  /** When which subject was written in, newest last. */
+  lessons: Lesson[]
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'umlaufbahnen', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] },
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [],
 })
 
 /** Everything a version consists of. */
@@ -182,7 +185,11 @@ export default class BrainPlugin extends Plugin {
     if (!(l.view instanceof UniverseView)) await l.setViewState({ type: VIEW_UNIVERSE, active: true })
     await workspace.revealLeaf(l)
   }
-  ink() { return newInk(this) }
+  /** One tap for the subject, and the note is in the right place. Without subjects it starts right away. */
+  ink() {
+    if (!subjects(this.app).length) return newInk(this, '')
+    new SubjectModal(this, 'Welches Fach?', (s) => void newInk(this, s, true)).open()
+  }
   async diary() {
     const path = diaryPath()
     let f = this.app.vault.getAbstractFileByPath(path)
@@ -215,9 +222,10 @@ class SideView extends ItemView {
       }
     }
     el.createDiv({ cls: 'brain-label', text: 'Räume' })
-    for (const r of Object.keys(ROOMS) as Room[]) item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
+    for (const r of Object.keys(ROOMS) as Room[]) if (r !== 'mitschriften') item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
     el.createDiv({ cls: 'brain-label', text: 'Werkzeuge' })
     item('pencil', 'Mitschreiben', () => p.ink())
+    item(ROOMS.mitschriften[1], ROOMS.mitschriften[0], () => p.show('mitschriften'))
     item('orbit', 'Universum 3D', () => p.universe())
     item('notebook-pen', 'Tagebuch', () => p.diary())
     item('folder-input', 'Hefte sortieren', () => p.sort())

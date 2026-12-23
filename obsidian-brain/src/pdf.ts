@@ -17,6 +17,17 @@ export async function pdfPage(doc: any, n: number, width: number, height = Infin
   return c
 }
 
+/** Draws only a part of page n, on which the whole page is `width` units wide. */
+export async function pdfPart(doc: any, n: number, width: number, p: { k: number; x: number; y: number; w: number; h: number }) {
+  const page = await doc.getPage(n)
+  const scale = (width * p.k) / page.getViewport({ scale: 1 }).width
+  const c = document.createElement('canvas')
+  c.width = Math.round(p.w * p.k)
+  c.height = Math.round(p.h * p.k)
+  await page.render({ canvasContext: c.getContext('2d')!, viewport: page.getViewport({ scale, offsetX: -p.x * p.k, offsetY: -p.y * p.k }) }).promise
+  return c
+}
+
 /** `text` has one line per page. `ink`: exported on an iPad, so the text may be handwriting that was recognised with mistakes. */
 export interface Entry { mtime: number; pages: number; text: string; ink: boolean }
 /** Next to no text: photos, a scan, or handwriting that nobody has recognised. */

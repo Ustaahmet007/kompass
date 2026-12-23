@@ -1,7 +1,8 @@
-import { FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, setIcon } from 'obsidian'
-import { INK_EXT, chooseFile, freePath, hash, noSwipe } from './data'
+import { App, FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
+import { INK_EXT, chooseFile, ensureFolder, freePath, hash, iso, noSwipe } from './data'
 import { ClaudeError, transcribe } from './claude'
-import { openPdf, pdfPage } from './pdf'
+import { openPdf, pdfPage, pdfPart } from './pdf'
+import { dayOf, file as fileNote, nameFor, subjectOf, topicOf } from './lessons'
 import { Doc, Page, Paper, Stroke, read, write } from './strokes'
 import type BrainPlugin from './main'
 
@@ -101,6 +102,35 @@ const hits = (s: Stroke, x: number, y: number, r: number) => {
 /** How far around its tip the eraser reaches, in page units. */
 const RUB = 14
 
+/** A part of a page: k pixels per unit, starting at x and y. */
+interface Part { k: number; x: number; y: number; w: number; h: number }
+/** Zoomed in, a whole page would need far too much memory. This canvas lies over it and only covers what is on screen. */
+interface Sharp extends Part { c: HTMLCanvasElement; bg: CanvasImageSource | null }
+
+const ready = (g: CanvasRenderingContext2D, k: number, x = 0, y = 0) => {
+  g.setTransform(k, 0, 0, k, -x * k, -y * k)
+  g.lineCap = g.lineJoin = 'round'
+}
+
+/** A small picture of the first page with something on it. */
+export async function preview(app: App, f: TFile, c: HTMLCanvasElement) {
+  try {
+    const data = await app.vault.cachedRead(f)
+    const doc = data.trim() ? read(data) : emptyDoc()
+    const page = doc.pages.find((p) => p.s.length) ?? doc.pages[0]
+    c.width = 176
+    c.height = 220
+    const g = c.getContext('2d')!
+    const dark = doc.dark && !page.bg
+    // The upper part of the page is enough, and starts where the writing does.
+    const top = Math.max(0, Math.min(page.h - 1250, page.s.reduce((m, s) => { for (let i = 1; i < s.p.length; i += 3) m = Math.min(m, s.p[i]); return m }, Infinity) - 60))
+    ready(g, c.width / W, 0, Number.isFinite(top) ? top : 0)
+    drawPaper(g, 'leer', page.h, dark)
+    // Thicker than on the page, otherwise the lines would be too thin to see at this size.
+    for (const s of page.s) drawStroke(g, s.t === 'pen' ? { ...s, w: s.w * 2 } : s, dark)
+  } catch { /* not readable, then there is no picture */ }
+}
+
 interface Step { undo: () => void; redo: () => void }
 
 export class InkView extends TextFileView {
@@ -121,6 +151,9 @@ export class InkView extends TextFileView {
   private undoStack: Step[] = []
   private redoStack: Step[] = []
   private pdfs = new Map<string, Promise<any>>()
+  private sharp = new Map<number, Sharp>()
+  private sharpRun = 0
+  private settle = debounce(() => void this.sharpen(), 120, true)
   private images = new Map<string, Promise<CanvasImageSource & { width: number; height: number }>>()
   private lastPen = 0
   /** One see-through canvas for the marker stroke being written, moved to whichever page is written on. */
@@ -155,9 +188,11 @@ export class InkView extends TextFileView {
     this.finger = this.app.loadLocalStorage('brain-finger') === '1'
     this.hinted = !!this.app.loadLocalStorage('brain-pen')
     this.gestures()
+    this.registerDomEvent(this.scroller, 'scroll', () => this.settle())
     // iPadOS can end the app soon after it goes to the background, so don't wait for the delayed save.
     this.registerDomEvent(document, 'visibilitychange', () => { if (document.hidden && this.file && this.doc) void this.save() })
     this.registerDomEvent(document, 'keydown', (e) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return
       if (this.app.workspace.getActiveViewOfType(InkView) !== this || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
       e.preventDefault()
       if (e.shiftKey) this.redo()
@@ -209,6 +244,7 @@ export class InkView extends TextFileView {
     this.io?.disconnect()
     this.shown.clear()
     this.els = []
+    this.sharp.clear()
     this.free(this.sheet)
     this.sheet.empty()
     this.abort = null
@@ -230,8 +266,10 @@ export class InkView extends TextFileView {
     const doc = this.doc!
     this.io?.disconnect()
     this.shown.clear()
+    this.sharp.clear()
     this.free(this.sheet)
     this.sheet.empty()
+    this.topic()
     this.sheet.style.width = `${this.zoom * 100}%`
     // Only pages near the screen get a canvas; iPads run out of canvas memory otherwise.
     this.io = new IntersectionObserver((entries) => {
@@ -242,6 +280,7 @@ export class InkView extends TextFileView {
           this.shown.add(i)
           void this.paint(i)
         } else if (this.shown.delete(i)) {
+          this.sharp.delete(i)
           this.free(this.els[i])
         }
       }
@@ -256,6 +295,14 @@ export class InkView extends TextFileView {
     this.els.forEach((el) => this.io!.observe(el))
     const add = this.sheet.createEl('button', { cls: 'brain-btn', text: 'Neue Seite' })
     add.onclick = () => this.addPages([newPage()])
+  }
+  /** What the lesson was about. It becomes part of the name, so every search finds it. With the pencil, iPadOS turns the writing into text. */
+  private topic() {
+    const f = this.file
+    if (!f) return
+    const i = this.sheet.createEl('input', { type: 'text', cls: 'brain-ink-topic', value: topicOf(f), placeholder: 'Thema (freiwillig, geht auch mit dem Stift)', attr: { 'aria-label': 'Thema', enterkeyhint: 'done' } })
+    i.onkeydown = (e) => { if (e.key === 'Enter') i.blur() }
+    i.onchange = () => { if (this.file && i.value.trim() !== topicOf(this.file)) void fileNote(this.app, this.file, subjectOf(this.file), i.value).catch(() => new Notice('Das Thema konnte nicht gespeichert werden.')) }
   }
   private addPages(pages: Page[]) {
     const old = this.doc!.pages
@@ -319,14 +366,65 @@ export class InkView extends TextFileView {
       g.font = '26px sans-serif'
       g.fillText(`Hintergrund fehlt: ${page.bg.file}`, 40, 60)
     }
+    const s = this.sharp.get(i)
+    if (s) this.drawPage(s.c, page, s.bg, s)
+    this.settle()
   }
-  private drawPage(c: HTMLCanvasElement, page: Page, bg: CanvasImageSource | null) {
+  /** Covers what is on screen in full sharpness, wherever the canvas of the whole page is too coarse for the zoom. */
+  private async sharpen() {
+    if (this.writing) return this.settle()
+    const run = ++this.sharpRun
+    const view = this.scroller.getBoundingClientRect()
+    for (const i of this.shown) {
+      const el = this.els[i], page = this.doc?.pages[i], base = el?.querySelector<HTMLCanvasElement>('canvas.base')
+      if (!page || !base?.width) continue
+      const r = el.getBoundingClientRect(), u = W / r.width
+      const k = (r.width * Math.min(devicePixelRatio || 1, 2)) / W
+      const old = this.sharp.get(i)
+      const top = Math.max(view.top, r.top), bottom = Math.min(view.bottom, r.bottom)
+      if (k * W <= base.width * 1.03 || bottom <= top) {
+        if (old) { this.sharp.delete(i); old.c.width = old.c.height = 0; old.c.remove() }
+        continue
+      }
+      const see = { x: Math.max(0, (view.left - r.left) * u), y: (top - r.top) * u, x2: Math.min(W, (view.right - r.left) * u), y2: (bottom - r.top) * u }
+      if (old && Math.abs(old.k - k) < 0.01 && old.x <= see.x + 1 && old.y <= see.y + 1 && old.x + old.w >= see.x2 - 1 && old.y + old.h >= see.y2 - 1) continue
+      // A little more than the screen, and always the same size, so that scrolling rarely needs a new one.
+      const w = Math.min(W, view.width * u * 1.15), h = Math.min(page.h, view.height * u * 1.15)
+      const snap = (v: number) => Math.round(v * k) / k
+      const x = snap(Math.max(0, Math.min(W - w, see.x - (w - (see.x2 - see.x)) / 2)))
+      const y = snap(Math.max(0, Math.min(page.h - h, see.y - (h - (see.y2 - see.y)) / 2)))
+      const part = { k, x, y, w: Math.round(w * k) / k, h: Math.round(h * k) / k }
+      let bg: CanvasImageSource | null = null
+      if (page.bg) {
+        bg = await (page.bg.page ? this.pdf(page.bg.file).then((d) => pdfPart(d, page.bg!.page!, W, part)) : this.background(page.bg, W)).catch(() => null)
+        if (run !== this.sharpRun || this.els[i] !== el || !this.shown.has(i)) return
+        if (!bg) continue
+        if (this.writing) return this.settle()
+      }
+      const c = old?.c ?? document.createElement('canvas')
+      if (!old) { c.className = 'sharp'; base.after(c) }
+      const [cw, ch] = [Math.round(part.w * k), Math.round(part.h * k)]
+      if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch }
+      this.place(c, page, part)
+      const next = { ...part, c, bg }
+      this.sharp.set(i, next)
+      this.drawPage(c, page, bg, next)
+    }
+  }
+  private place(c: HTMLCanvasElement, page: Page, p: Part) {
+    c.style.left = `${(p.x / W) * 100}%`
+    c.style.top = `${(p.y / page.h) * 100}%`
+    c.style.width = `${(p.w / W) * 100}%`
+    c.style.height = `${(p.h / page.h) * 100}%`
+  }
+  private drawPage(c: HTMLCanvasElement, page: Page, bg: CanvasImageSource | null, part?: Part) {
     const g = c.getContext('2d')!
-    const k = c.width / W
     const dark = this.doc!.dark && !page.bg
-    g.setTransform(k, 0, 0, k, 0, 0)
+    ready(g, part?.k ?? c.width / W, part?.x, part?.y)
     drawPaper(g, page.bg ? 'leer' : this.doc!.paper, page.h, dark)
-    if (bg) g.drawImage(bg, 0, 0, W, page.h)
+    // Of a PDF there is only the part, of a picture always all of it.
+    if (bg && part && page.bg?.page) g.drawImage(bg, part.x, part.y, part.w, part.h)
+    else if (bg) g.drawImage(bg, 0, 0, W, page.h)
     for (const s of page.s) drawStroke(g, s, dark)
     const w = this.writing
     if (w?.page === page && w.s.t === 'pen') drawStroke(g, w.s, dark)
@@ -392,6 +490,8 @@ export class InkView extends TextFileView {
     const ring = createDiv('brain-ink-rub')
     ring.style.width = `${(RUB * 2 * 100) / W}%`
     const over = live.getContext('2d')!
+    /** Where the stroke being written appears: on the page, and on the sharp part if there is one. */
+    let inks: CanvasRenderingContext2D[] = []
     const base = () => { const c = el.querySelector<HTMLCanvasElement>('canvas.base'); return c?.width ? c : null }
 
     const dark = () => this.doc!.dark && !page.bg
@@ -424,8 +524,7 @@ export class InkView extends TextFileView {
       const pr = e.pointerType === 'pen' && e.pressure ? e.pressure : 0.5
       s.p.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pr * 100) / 100)
       // The pen writes straight onto the page. Handing strokes over from a second canvas lost them on a real iPad.
-      const g = s.t === 'marker' ? over : base()?.getContext('2d')
-      if (n && g) segments(g, s, n)
+      if (n) for (const g of inks) segments(g, s, n)
     }
     const end = (keep: boolean) => {
       if (id === null) return
@@ -472,9 +571,10 @@ export class InkView extends TextFileView {
       const marker = this.tool === 'marker'
       stroke = { t: marker ? 'marker' : 'pen', c: marker ? this.marker : this.color, w: marker ? 26 : this.width, p: [] }
       this.writing = { page, s: stroke }
+      const part = this.sharp.get(this.els.indexOf(el))
       const c = base()
-      const g = marker ? over : c?.getContext('2d')
-      const [w, h] = [c?.width || Math.round(rect.width), c?.height || Math.round(rect.height)]
+      const from = part?.c ?? c
+      const [w, h] = [from?.width || Math.round(rect.width), from?.height || Math.round(rect.height)]
       if (marker) {
         if (live.width !== w || live.height !== h) {
           live.width = w
@@ -482,14 +582,16 @@ export class InkView extends TextFileView {
         }
         live.className = 'live marker'
         if (live.parentElement !== el) el.append(live)
-        over.setTransform(w / W, 0, 0, w / W, 0, 0)
+        this.place(live, page, part ?? { k: 1, x: 0, y: 0, w: W, h: page.h })
+        ready(over, part?.k ?? w / W, part?.x, part?.y)
         over.clearRect(0, 0, W, page.h)
+        inks = [over]
+      } else {
+        inks = []
+        if (c) { const g = c.getContext('2d')!; ready(g, c.width / W); inks.push(g) }
+        if (part) { const g = part.c.getContext('2d')!; ready(g, part.k, part.x, part.y); inks.push(g) }
       }
-      if (g) {
-        g.setTransform(w / W, 0, 0, w / W, 0, 0)
-        g.lineCap = g.lineJoin = 'round'
-        g.strokeStyle = inkColor(stroke.c, dark())
-      }
+      for (const g of inks) g.strokeStyle = inkColor(stroke.c, dark())
       add(e)
     })
     el.addEventListener('pointermove', (e) => {
@@ -722,11 +824,16 @@ class FilePicker extends FuzzySuggestModal<TFile> {
   onChooseItem(f: TFile) { this.cb(f) }
 }
 
-export async function newInk(plugin: BrainPlugin, folder?: string) {
+/** `join`: go on in the note of today if this subject already has one. */
+export async function newInk(plugin: BrainPlugin, folder: string, join = false) {
   const { app } = plugin
-  const parent = folder ?? app.fileManager.getNewFileParent(app.workspace.getActiveFile()?.path ?? '').path
-  const d = new Date()
-  const path = freePath(app, parent === '/' ? '' : parent, `Mitschrift ${d.getDate()}.${d.getMonth() + 1}.`, INK_EXT)
-  const f = await app.vault.create(path, write(emptyDoc()))
-  await plugin.openFile(f)
+  const dir = folder === '/' ? '' : folder, subject = dir.split('/')[0], now = new Date()
+  if (subject) {
+    plugin.settings.lessons = [...plugin.settings.lessons, [subject, now.getDay(), now.getHours() * 60 + now.getMinutes()] as [string, number, number]].slice(-400)
+    void plugin.saveSettings()
+  }
+  const today = join && subject ? app.vault.getFiles().find((f) => f.extension === INK_EXT && subjectOf(f) === subject && f.basename.startsWith(iso()) && dayOf(f) === iso()) : null
+  if (today) return plugin.openFile(today)
+  await ensureFolder(app, dir)
+  await plugin.openFile(await app.vault.create(freePath(app, dir, nameFor(iso(), subject), INK_EXT), write(emptyDoc())))
 }

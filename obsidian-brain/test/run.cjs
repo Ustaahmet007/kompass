@@ -160,10 +160,12 @@ const parts = {
     assert.deepEqual(await files(), first)
 
     // A stroke from a second ago isn't saved yet when the plugin is replaced.
-    await pg.keyboard.press('Escape')
-    await pg.evaluate(async () => { brain.settings.budget = 7; await brain.saveSettings() })
+    await pg.evaluate(async () => { app.setting.close(); brain.settings.budget = 7; await brain.saveSettings() })
     await cmd('mitschreiben')
+    await pg.click('.brain-pick button:has-text("Physik")')
     await pg.waitForSelector('.brain-ink-page canvas.base')
+    await pg.waitForSelector('.brain-pick', { state: 'detached' })
+    await pause(300)
     const page = await pg.evaluate(() => app.workspace.activeLeaf.view.file.path)
     const b = await pg.locator('.brain-ink-page').first().boundingBox()
     await pen([[200, 200], [240, 220], [300, 240]].map(([x, y]) => [b.x + x, b.y + y]))
@@ -185,6 +187,132 @@ const parts = {
     await cmd('sortieren')
     await pg.waitForSelector('.modal:has-text("Hefte sortieren")')
     ok('nach einem kaputten Update läuft die alte Version weiter')
+  },
+
+  async stunden({ pg, ok, shot, cmd, pause, pen }) {
+    const paths = () => pg.evaluate(() => app.vault.getFiles().filter((f) => f.extension === 'mitschrift').map((f) => f.path).sort())
+    const day = iso(0)
+    // Notes from before there were subjects.
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    assert.deepEqual(await paths(), [`${day} Mitschrift.mitschrift`])
+    await pg.evaluate(async () => {
+      for (const s of ['Mathe', 'Physik', 'Deutsch']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) }
+      await app.vault.create('Mitschrift 22.12..mitschrift', '')
+    })
+    await put(pg, 'Physik/Phy Heft.pdf', notebook('Pendel und Feder'))
+    const pick = () => pg.evaluate(() => [...document.querySelectorAll('.brain-pick button')].map((b) => b.firstChild.textContent))
+    await cmd('mitschreiben')
+    assert.deepEqual((await pick()).sort(), ['Deutsch', 'Mathe', 'Ohne Fach', 'Physik'])
+    await pg.click('.brain-pick button:has-text("Physik")')
+    await pause(500)
+    assert((await paths()).includes(`Physik/${day} Physik.mitschrift`))
+    // The topic goes into the name, and what was written stays.
+    const b = await pg.locator('.workspace-leaf.mod-active .brain-ink-page').first().boundingBox()
+    await pen([[200, 200], [300, 240], [420, 200]].map(([x, y]) => [b.x + x, b.y + y]))
+    await pg.fill('.workspace-leaf.mod-active .brain-ink-topic', 'Optik: Spiegel')
+    await pg.press('.workspace-leaf.mod-active .brain-ink-topic', 'Enter')
+    await pause(500)
+    const optik = `Physik/${day} Physik Optik- Spiegel.mitschrift`
+    assert((await paths()).includes(optik))
+    await pause(2300)
+    assert.equal(await pg.evaluate(async (p) => JSON.parse(await app.vault.adapter.read(p)).pages[0].s.length, optik), 1)
+    // Next time the subject of this hour is on top, and the lesson of today goes on.
+    await cmd('mitschreiben')
+    assert.equal((await pick())[0], 'Physik')
+    assert(await pg.isVisible('.brain-pick .sure'))
+    await shot('fach-waehlen')
+    await pg.click('.brain-pick .sure')
+    await pause(400)
+    assert.equal(await pg.evaluate(() => app.workspace.getActiveFile().path), optik)
+    assert.equal((await paths()).length, 3)
+    ok('ein Tipp auf das Fach, und die Mitschrift liegt richtig')
+
+    await cmd('raum-mitschriften')
+    await pause(700)
+    const rows = () => pg.evaluate(() => [...document.querySelectorAll('.brain-lesson')].map((r) => r.querySelector('b').textContent))
+    assert.equal((await rows()).length, 3)
+    assert(await pg.evaluate(() => { const c = [...document.querySelectorAll('.brain-lesson')].find((r) => r.textContent.includes('Spiegel')).querySelector('canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 120) n++; return n > 20 }), 'Vorschau ist leer')
+    await shot('mitschriften')
+    await pg.locator('.brain-lesson', { hasText: '22.' }).or(pg.locator('.brain-lesson', { hasText: 'Ohne Fach' })).last().locator('button').click()
+    await pg.click('.brain-pick button:has-text("Mathe")')
+    await pause(600)
+    assert.equal((await paths()).filter((p) => p.startsWith('Mathe/')).length, 1)
+    await pg.click('.brain-chips button:has-text("Physik")')
+    await pause(400)
+    assert.deepEqual(await rows(), ['Optik- Spiegel', 'Phy Heft'])
+    ok('Mitschriften zeigt alles nach Fach, mit Vorschau, und räumt alte ein')
+
+    const d = new Date()
+    for (const q of [`${d.getDate()}.${d.getMonth() + 1}.`, 'spiegel', 'Physik Optik', d.toLocaleDateString('de-DE', { month: 'long' })]) {
+      await cmd('raum-mitschriften')
+      await pg.fill('.brain-input input', q)
+      await pg.press('.brain-input input', 'Enter')
+      await pg.waitForSelector('.brain-hit:has-text("Spiegel")')
+    }
+    ok('alte Mitschriften über Datum, Monat, Fach und Thema finden')
+  },
+
+  async lupe({ pg, ok, shot, cmd, pause, pen }) {
+    await fill(pg)
+    await cmd('mitschreiben')
+    await pg.waitForSelector('.brain-ink-page canvas.base')
+    await pause(400)
+    const v = `app.workspace.getLeavesOfType('brain-ink')[0].view`
+    const info = () => pg.evaluate(`(() => { const v = ${v}, el = v.els[0], s = el.querySelector('canvas.sharp'); if (!s) return null
+      const r = s.getBoundingClientRect(), p = v.scroller.getBoundingClientRect(), e = el.getBoundingClientRect()
+      return { density: s.width / r.width, px: s.width * s.height, covers: r.left <= Math.max(p.left, e.left) + 1 && r.top <= Math.max(p.top, e.top) + 1 && r.right >= Math.min(p.right, e.right) - 1 && r.bottom >= Math.min(p.bottom, e.bottom) - 1, base: el.querySelector('canvas.base').width / el.clientWidth } })()`)
+    const zoom = async (z) => { await pg.evaluate(`(() => { const v = ${v}, r = v.scroller.getBoundingClientRect(); v.setZoom(${z}, r.left + 400, r.top + 300) })()`); await pause(500) }
+    // Behaves like an iPad, whose screen has two pixels per point.
+    await pg.evaluate(() => Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true }))
+    await zoom(1.01)
+    assert.equal(await info(), null)
+    await zoom(4)
+    let i = await info()
+    assert(i && Math.abs(i.density - 2) < 0.02 && i.covers && i.px < 12e6 && i.base < 1, JSON.stringify(i))
+    // Every canvas shows the same at a point of the screen, also while writing.
+    const dark = (sel, x, y) => pg.evaluate(([sel, x, y]) => { const c = document.querySelector(`.brain-ink-page canvas.${sel}`); if (!c) return null; const r = c.getBoundingClientRect(), k = c.width / r.width, d = c.getContext('2d').getImageData((x - r.left) * k - 6, (y - r.top) * k - 6, 12, 12).data; let n = 0; for (let j = 0; j < d.length; j += 4) if (d[j] < 90) n++; return n }, [sel, x, y])
+    const at = await pg.evaluate(`(() => { const r = ${v}.scroller.getBoundingClientRect(); return [r.left + 300, r.top + 250] })()`)
+    await pen(Array.from({ length: 20 }, (_, n) => [at[0] + n * 10, at[1]]))
+    assert((await dark('sharp', at[0] + 90, at[1])) > 60 && (await dark('base', at[0] + 90, at[1])) > 10)
+    await pause(400)
+    assert((await dark('sharp', at[0] + 90, at[1])) > 60)
+    await shot('lupe')
+    ok('stark vergrößert bleibt die Schrift scharf, auch beim Schreiben')
+
+    await pg.evaluate(`${v}.scroller.scrollTop += 900`)
+    await pause(500)
+    i = await info()
+    assert(i?.covers, JSON.stringify(i))
+    await pg.evaluate(`${v}.scroller.scrollTop -= 900`)
+    await pause(500)
+    assert((await dark('sharp', at[0] + 90, at[1])) > 60)
+    await pg.click('.brain-ink-bar [aria-label="Radierer"]')
+    await pen([[at[0] + 90, at[1] - 40], [at[0] + 90, at[1] + 40]])
+    await pause(400)
+    assert.equal(await dark('sharp', at[0] + 60, at[1]), 0)
+    // A PDF behind the page lies at the same place in both.
+    await pg.evaluate(`(() => { const v = ${v}; v.setZoom(1, 0, 0); return v.insert(app.vault.getAbstractFileByPath('Physik/Skript.pdf')) })()`)
+    await pause(1200)
+    await pg.evaluate(`${v}.scroller.scrollTop = 0`)
+    await zoom(3)
+    await pg.evaluate(`${v}.scroller.scrollTop = ${v}.scroller.scrollLeft = 0`)
+    await pause(900)
+    i = await info()
+    assert(i?.covers && Math.abs(i.density - 2) < 0.02, JSON.stringify(i))
+    const off = await pg.evaluate(() => {
+      const el = document.querySelector('.brain-ink-page'), s = el.querySelector('canvas.sharp'), b = el.querySelector('canvas.base'), sr = s.getBoundingClientRect(), br = b.getBoundingClientRect()
+      const shrink = (c, x, y, w, h) => { const o = document.createElement('canvas'); o.width = 160; o.height = 120; const g = o.getContext('2d'); g.drawImage(c, x, y, w, h, 0, 0, 160, 120); return g.getImageData(0, 0, 160, 120).data }
+      const k = b.width / br.width, A = shrink(s, 0, 0, s.width, s.height), B = shrink(b, (sr.left - br.left) * k, (sr.top - br.top) * k, sr.width * k, sr.height * k)
+      let diff = 0, ink = 0
+      for (let i = 0; i < A.length; i += 4) { diff += Math.abs(A[i] - B[i]); ink += 253 - B[i] }
+      return { diff, ink }
+    })
+    assert(off.ink > 2000 && off.diff < off.ink * 0.35, JSON.stringify(off))
+    await shot('lupe-pdf')
+    await zoom(1)
+    assert.equal(await info(), null)
+    ok('auch PDFs werden beim Vergrößern scharf und verrutschen nicht')
   },
 
   async striche({ pg, ok, cmd, pause, pen }) {
