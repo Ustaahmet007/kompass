@@ -1,5 +1,5 @@
 import { App, FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { INK_EXT, chooseFile, ensureFolder, filesOf, freePath, hash, iso, noSwipe, sourceOf } from './data'
+import { INK_EXT, chooseFiles, ensureFolder, filesOf, freePath, hash, iso, noSwipe, sourceOf } from './data'
 import { ClaudeError, transcribe } from './claude'
 import { openPdf, pdfPage, pdfPart } from './pdf'
 import { PdfModal } from './export'
@@ -340,12 +340,18 @@ export class InkView extends TextFileView {
     i.onkeydown = (e) => { if (e.key === 'Enter') i.blur() }
     i.onchange = () => { if (this.file && i.value.trim() !== topicOf(this.file)) void fileNote(this.app, this.file, subjectOf(this.file), i.value).catch(() => new Notice('Das Thema konnte nicht gespeichert werden.')) }
   }
-  private addPages(pages: Page[]) {
+  addPages(pages: Page[]) {
     const old = this.doc!.pages
     // A notebook nothing was written in yet simply starts with the inserted file.
     const fresh = !!pages[0].bg && old.length === 1 && !old[0].s.length && !old[0].bg
     this.setPages(fresh ? pages : [...old, ...pages])
     this.els[fresh ? 0 : old.length]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  append(pages: Page[]) {
+    if (!this.doc) throw new Error('nicht lesbar')
+    const had = this.doc.pages.length
+    this.addPages(pages)
+    return this.doc.pages.length > had ? this.doc.pages.length - pages.length + 1 : 1
   }
   /** Undo brings the old pages back, with everything written on them. */
   private setPages(after: Page[]) {
@@ -734,9 +740,9 @@ export class InkView extends TextFileView {
     this.change(page, [...page.s, ...now])
     this.select(page, now)
   }
-  /** Scrolls to the page that shows page n of the PDF. */
-  goTo(n: number) {
-    const i = this.doc?.pages.findIndex((p) => p.bg?.page === n) ?? -1
+  /** Scrolls to page n, or to the one that shows page n of this PDF. */
+  goTo(n: number, pdf?: string) {
+    const i = pdf ? this.doc?.pages.findIndex((p) => p.bg?.file === pdf && p.bg.page === n) ?? -1 : n - 1
     this.els[i]?.scrollIntoView({ block: 'start' })
   }
 
@@ -901,11 +907,11 @@ export class InkView extends TextFileView {
     m.showAtMouseEvent(e)
   }
   private importFile() {
-    chooseFile(this.contentEl, 'application/pdf,image/*', async (f) => {
+    chooseFiles(this.contentEl, 'application/pdf,image/*', async ([f]) => {
       if (!this.file) return
       const path = await this.app.fileManager.getAvailablePathForAttachment(f.name, this.file.path)
       await this.insert(await this.app.vault.createBinary(path, await f.arrayBuffer()))
-    })
+    }, false)
   }
   private pickFile() {
     const files = filesOf(this.app).filter((f) => /^(pdf|png|jpe?g|webp|gif|heic|heif)$/i.test(f.extension)).sort((a, b) => b.stat.mtime - a.stat.mtime)
@@ -979,8 +985,8 @@ async function pagesOf(pdf: any, file: string) {
   }
   return pages
 }
-/** Opens the note on top of a PDF, at the page that was being read. The PDF itself never changes. */
-export async function writeOn(plugin: BrainPlugin, pdf: TFile, page = 1) {
+/** The note on top of a PDF, a new one if nobody has written on it yet. The PDF itself never changes. */
+export async function noteOn(plugin: BrainPlugin, pdf: TFile): Promise<TFile | undefined> {
   const { app } = plugin
   let note: TFile | undefined
   for (const f of inkFiles(app)) {
@@ -1002,11 +1008,59 @@ export async function writeOn(plugin: BrainPlugin, pdf: TFile, page = 1) {
       return void new Notice('Diese PDF konnte nicht geöffnet werden.')
     }
   }
-  await plugin.openFile(note)
-  const view = app.workspace.getLeavesOfType(VIEW_INK).map((l) => l.view).find((v) => v instanceof InkView && v.file === note) as InkView | undefined
-  if (view && page > 1) window.setTimeout(() => view.goTo(page), 100)
+  return note
+}
+/** Opens it at the page that was being read. */
+export async function writeOn(plugin: BrainPlugin, pdf: TFile, page = 1) {
+  const note = await noteOn(plugin, pdf)
+  if (note) await plugin.openInk(note, page, pdf.path)
+}
+export const inkView = (app: App, note: TFile) =>
+  app.workspace.getLeavesOfType(VIEW_INK).map((l) => l.view).find((v) => v instanceof InkView && v.file === note) as InkView | undefined
+
+/** The pages of PDFs and pictures, ready to be written on. */
+async function pagesFrom(app: App, files: TFile[]) {
+  const out: Page[] = []
+  for (const f of files) {
+    if (f.extension.toLowerCase() === 'pdf') {
+      const doc = await openPdf(app, f)
+      out.push(...await pagesOf(doc, f.path).finally(() => doc.destroy()))
+    } else {
+      const img = new Image()
+      img.src = app.vault.getResourcePath(f)
+      await img.decode()
+      out.push({ h: Math.round((img.naturalHeight / img.naturalWidth) * W), bg: { file: f.path }, s: [] })
+    }
+  }
+  return out
+}
+export async function inkFrom(plugin: BrainPlugin, path: string, files: TFile[]) {
+  try {
+    return await plugin.app.vault.create(path, write({ ...emptyDoc(), pages: await pagesFrom(plugin.app, files) }))
+  } catch (e) {
+    console.error('Brain', e)
+    return void new Notice('Dieses Foto konnte nicht geöffnet werden. Es liegt im Ordner „Anhänge".')
+  }
+}
+/** Adds pages at the end of a note and tells on which page they start. */
+export async function addTo(plugin: BrainPlugin, note: TFile, files: TFile[]) {
+  const { app } = plugin, pages = await pagesFrom(app, files), open = inkView(app, note)
+  if (open) return open.append(pages) // it may hold strokes that aren't saved yet
+  let at = 1
+  await app.vault.process(note, (data) => {
+    const doc = data.trim() ? read(data) : emptyDoc(), fresh = doc.pages.length === 1 && !doc.pages[0].s.length && !doc.pages[0].bg
+    at = fresh ? 1 : doc.pages.length + 1
+    doc.pages = fresh ? pages : [...doc.pages, ...pages]
+    return write(doc)
+  })
+  return at
 }
 
+/** Made from a PDF or a photo, so it is not what was written in the lesson. */
+function isSheet(app: App, f: TFile) {
+  const t = topicOf(f), s = subjectOf(f)
+  return /^Foto( \d+)?$/.test(t) || (!!t && filesOf(app).some((x) => x.extension === 'pdf' && (x.basename === t || x.basename === `${s} ${t}`)))
+}
 /** `join`: go on in the note of today if this subject already has one. Returns the note if it is new. */
 export async function newInk(plugin: BrainPlugin, folder: string, join = false) {
   const { app } = plugin
@@ -1015,7 +1069,7 @@ export async function newInk(plugin: BrainPlugin, folder: string, join = false) 
     plugin.settings.lessons = [...plugin.settings.lessons, [subject, now.getDay(), now.getHours() * 60 + now.getMinutes()] as [string, number, number]].slice(-400)
     void plugin.saveSettings()
   }
-  const today = join && subject ? app.vault.getFiles().find((f) => f.extension === INK_EXT && subjectOf(f) === subject && f.basename.startsWith(iso()) && dayOf(f) === iso()) : null
+  const today = join && subject ? app.vault.getFiles().find((f) => f.extension === INK_EXT && subjectOf(f) === subject && f.basename.startsWith(iso()) && dayOf(f) === iso() && !isSheet(app, f)) : null
   if (today) { await plugin.openFile(today); return }
   await ensureFolder(app, dir)
   const f = await app.vault.create(freePath(app, dir, nameFor(iso(), subject), INK_EXT), write(emptyDoc()))

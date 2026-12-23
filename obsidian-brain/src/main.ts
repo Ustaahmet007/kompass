@@ -1,9 +1,11 @@
 import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { INK_EXT, chooseFile, cleanName, diaryPath, ensureFolder, iso } from './data'
+import { INK_EXT, chooseFiles, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { BackupModal, PdfModal } from './export'
 import { TaskModal } from './form'
-import { InkView, VIEW_INK, newInk, writeOn } from './ink'
+import { AddModal } from './add'
+import { InkView, VIEW_INK, inkView, newInk, writeOn } from './ink'
+import { Content, replan } from './plan'
 import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, topicOf } from './lessons'
 import { MAIN, ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
@@ -31,14 +33,15 @@ interface Settings {
   /** The timetable, one lesson per line. */
   plan: string
   /** For each test the notes that don't belong to it. */
-  exams: Record<string, string[]>
+  /** What is on each test, by its name and day. */
+  content: Record<string, Content>
   /** The day of the last backup. */
   backup: string
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
-  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', exams: {}, backup: '',
+  chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, backup: '',
 })
 
 /** pack.mjs can put a timetable here, in a file for one person only. */
@@ -79,6 +82,8 @@ export default class BrainPlugin extends Plugin {
     this.addCommand({ id: 'faecher', name: 'Fächer anlegen', icon: 'folder-plus', callback: () => this.setup() })
     this.addCommand({ id: 'sortieren', name: 'Hefte sortieren', icon: 'folder-input', callback: () => this.sort() })
     this.addCommand({ id: 'eintragen', name: 'Hausübung oder Test eintragen', icon: 'list-plus', callback: () => new TaskModal(this.app, this, '').open() })
+    this.addCommand({ id: 'hinzufuegen', name: 'Datei hinzufügen', icon: 'file-plus', callback: () => this.add() })
+    this.addCommand({ id: 'test', name: 'Test eintragen', icon: 'graduation-cap', callback: () => this.exam() })
     this.addCommand({ id: 'sichern', name: 'Alles sichern', icon: 'archive', callback: () => this.backup() })
     this.addSettingTab(new BrainSettings(this))
     this.registerEvent(this.app.workspace.on('file-menu', (m, f) => {
@@ -105,7 +110,10 @@ export default class BrainPlugin extends Plugin {
     this.app.workspace.onLayoutReady(equip)
     this.register(() => pens.forEach((b) => b.remove()))
     this.registerEvent(this.app.vault.on('rename', (f, old) => {
-      if (!(f instanceof TFile) || f.extension === 'md' || f.extension === INK_EXT) return
+      if (!(f instanceof TFile)) return
+      const known = Object.values(this.settings.content).flatMap((c) => c.files).filter((x) => x.path === old)
+      if (known.length) { known.forEach((x) => { x.path = f.path }); void this.saveSettings() }
+      if (f.extension === 'md' || f.extension === INK_EXT) return
       this.pdf.moved(old, f.path)
       this.moves.push([old, f.path])
       this.passOn()
@@ -214,6 +222,19 @@ export default class BrainPlugin extends Plugin {
     await leaf.openFile(f, { active: true, eState: at == null ? undefined : f.extension === 'pdf' ? { subpath: `#page=${at}` } : { line: at } })
     await workspace.revealLeaf(leaf)
   }
+  async openInk(note: TFile, page = 1, pdf?: string) {
+    await this.openFile(note)
+    if (page > 1) window.setTimeout(() => inkView(this.app, note)?.goTo(page, pdf), 100)
+  }
+  private planned = ''
+  /** Once a day the plans take in what was left undone. */
+  async keepPlans() {
+    if (this.planned === iso()) return
+    this.planned = iso()
+    await replan(this)
+  }
+  add() { new AddModal(this).open() }
+  exam(subject = '', value = '') { new TaskModal(this.app, this, subject, value, true).open() }
   async universe() {
     const { workspace } = this.app
     const l = workspace.getLeavesOfType(VIEW_UNIVERSE)[0] ?? workspace.getLeaf('tab')
@@ -288,6 +309,8 @@ class SideView extends ItemView {
       }
     }
     item('pencil', 'Mitschreiben', () => p.ink())
+    item('file-plus', 'Datei hinzufügen', () => p.add())
+    item('graduation-cap', 'Test eintragen', () => p.exam())
     item('list-plus', 'Hausübung eintragen', () => new TaskModal(p.app, p, '').open())
     el.createDiv({ cls: 'brain-label', text: 'Räume' })
     for (const r of MAIN) item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))
@@ -350,6 +373,6 @@ class BrainSettings extends PluginSettingTab {
       .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; p.applyLook(true); await p.saveSettings() }))
     new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
     new Setting(el).setName('Update einspielen').setDesc(`Du hast Brain ${p.manifest.version}. Neue Versionen kommen als Datei „Brain-Update". Notizen und Einstellungen bleiben.`)
-      .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFile(el, '.json,application/json', (f) => void p.update(f))))
+      .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFiles(el, '.json,application/json', ([f]) => void p.update(f), false)))
   }
 }

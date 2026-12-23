@@ -4,7 +4,8 @@ import {
 } from './data'
 import { Goal, clock, lastTime, moment, notesFor, when, wish } from './ask'
 import { getKey } from './claude'
-import { CardsModal, examKey, examSubject, material, planPath, writePlan } from './exam'
+import { CardsModal } from './exam'
+import { ContentModal, chosenFiles, examKey, examSubject, isPlanNote, labelOf, planPath } from './plan'
 import { TaskModal, lineInput, taskForm } from './form'
 import { Hit, search } from './search'
 import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
@@ -173,7 +174,13 @@ export class RoomView extends ItemView {
       window.setTimeout(() => { if (run === this.run) this.draw(true) }, 700)
     }
     const name = row.createEl('a', { text: t.text || 'Ohne Text' })
-    name.onclick = () => this.show(t.file, t.line)
+    name.onclick = () => {
+      // A step of a study plan opens what has to be learnt.
+      const f = isPlanNote(t.file) && t.link ? this.app.metadataCache.getFirstLinkpathDest(t.link.path, t.file.path) : null
+      if (f?.extension === INK_EXT) void this.plugin.openInk(f, t.link!.page)
+      else if (f) this.show(f, f.extension === 'pdf' ? t.link!.page : undefined)
+      else this.show(t.file, t.line)
+    }
     if (t.due) row.createSpan({ cls: `when${daysUntil(t.due) < 0 ? ' late' : ''}`, text: relDays(daysUntil(t.due)) })
   }
 
@@ -202,6 +209,7 @@ export class RoomView extends ItemView {
     this.sky ??= new Sky(() => plugin.settings.universe, (f) => plugin.pdf.pages(f), (f) => void (this.contentEl.hasClass('forms') ? this.reset?.() : f ? this.fly(f) : plugin.universe()))
     this.sky.show(this.contentEl, files, links(app))
     this.sky.home()
+    await plugin.keepPlans()
     const tasks = await openTasks(app)
     if (run !== this.run) return
     const now = moment(plan, all, tasks), b = this.body
@@ -223,12 +231,21 @@ export class RoomView extends ItemView {
     const last = now.subject && lastTime(app, now.subject)
     if (last) chip('history', `Letztes Mal in ${now.subject}`, () => this.fly(last))
     if (learn) chip('graduation-cap', 'Für den Test lernen', () => this.learn(now.exam!), now.subject ? '' : 'main')
-    chip('list-plus', 'Hausübung eintragen', () => new TaskModal(app, plugin, now.now ? now.subject ?? '' : '').open())
     chip('shapes', 'Form', () => this.forms())
     const box = hero.createDiv('brain-answer')
     this.reset = () => { this.contentEl.removeClass('forms'); b.find('.brain-forms')?.remove(); box.empty(); line.value = ''; this.asked = false; this.contentEl.removeClass('asked'); this.sky?.home() }
 
     const deck = b.createDiv('brain-deck')
+    const add = this.card(deck, 'Hinzufügen', '', () => plugin.add())
+    const act = (icon: string, text: string, fn: () => unknown) => {
+      const r = add.createDiv('brain-act')
+      setIcon(r.createSpan(), icon)
+      r.createSpan({ text })
+      r.onclick = () => void fn()
+    }
+    act('file-plus', 'Datei, PDF oder Foto', () => plugin.add())
+    act('graduation-cap', 'Test', () => plugin.exam())
+    act('list-plus', 'Hausübung', () => new TaskModal(app, plugin, now.now ? now.subject ?? '' : '').open())
     this.lessons(deck, plan, all)
     const due = tasks.filter((t) => t.due && !isExam(t) && daysUntil(t.due) <= 7)
     const d = this.card(deck, 'Zu tun', due.length ? String(due.length) : '', () => void this.go('aufgaben'))
@@ -237,7 +254,7 @@ export class RoomView extends ItemView {
     if (due.length > 3) d.createDiv({ cls: 'brain-dim', text: `und ${due.length - 3} weitere` })
     const exams = tasks.filter((t) => isExam(t) && t.due && daysUntil(t.due) >= 0)
     const x = this.card(deck, exams.length > 1 ? 'Nächste Tests' : 'Nächster Test', '', () => void this.go('lernen'))
-    if (!exams.length) x.createDiv({ cls: 'brain-dim', text: 'Keiner eingetragen. Schreib oben zum Beispiel „Physik Test am Freitag".' })
+    if (!exams.length) x.createDiv({ cls: 'brain-dim', text: 'Keiner eingetragen.' })
     for (const t of exams.slice(0, 3)) {
       const r = x.createDiv('brain-slot')
       r.createEl('b', { text: t.text })
@@ -276,7 +293,7 @@ export class RoomView extends ItemView {
   private learn(t: Task) { this.exam = examKey(t); return this.go('lernen') }
   private visit(to: Goal) {
     const p = this.plugin
-    const own: Partial<Record<Goal, () => unknown>> = { universum: () => p.universe(), tagebuch: () => p.diary(), faecher: () => p.setup(), sortieren: () => p.sort(), sichern: () => p.backup() }
+    const own: Partial<Record<Goal, () => unknown>> = { universum: () => p.universe(), tagebuch: () => p.diary(), faecher: () => p.setup(), sortieren: () => p.sort(), sichern: () => p.backup(), hinzufuegen: () => p.add(), test: () => p.exam() }
     if (own[to]) return void own[to]!()
     void this.go(to as Room)
   }
@@ -611,14 +628,16 @@ export class RoomView extends ItemView {
 
   // ---------- Lernen ----------
   private async lernen(run: number) {
+    await this.plugin.keepPlans()
     const tasks = await openTasks(this.app), exams = tasks.filter((t) => isExam(t) && t.due && daysUntil(t.due) >= 0)
     const all = await cards(this.app)
     if (run !== this.run) return
     const exam = exams.find((t) => examKey(t) === this.exam)
     if (exam) return this.test(exam, tasks, all)
     this.exam = null
-    this.title('Lernen', 'Tipp auf einen Test: Dann siehst du, was dazugehört, und bekommst einen Lernplan und Lernkarten.')
-    if (!exams.length) this.body.createDiv('brain-card').createDiv({ cls: 'brain-dim', text: 'Kein Test eingetragen. Das geht unter „Aufgaben", zum Beispiel mit „Physik Test am Freitag".' })
+    this.title('Lernen', 'Trag einen Test ein und sag, was drankommt. Brain teilt das Lernen auf die Tage bis dahin auf.')
+    this.body.createDiv('brain-chips left').createEl('button', { cls: 'main', text: 'Test eintragen' }).onclick = () => this.plugin.exam()
+    if (!exams.length) this.body.createDiv('brain-card').createDiv({ cls: 'brain-dim', text: 'Kein Test eingetragen.' })
     for (const t of exams) {
       const r = this.body.createDiv('brain-lesson')
       const n = r.createDiv('brain-grow')
@@ -631,23 +650,19 @@ export class RoomView extends ItemView {
     this.practise(all)
   }
   private test(t: Task, tasks: Task[], all: Card[]) {
-    const { app, plugin } = this, subject = examSubject(app, t), left = daysUntil(t.due!)
+    const { app, plugin } = this, subject = examSubject(app, t), content = plugin.settings.content[examKey(t)], pick = () => new ContentModal(plugin, t, () => this.draw()).open(), left = daysUntil(t.due!)
     const back = this.body.createDiv('brain-chips left')
     back.createEl('button', { text: 'Alle Tests' }).onclick = () => { this.exam = null; this.draw() }
     back.createEl('button', { text: '25 Minuten lernen' }).onclick = () => plugin.focus(25)
     this.title(t.text, `${niceDay(t.due!)}, ${relDays(left)}.`)
-    const { all: list, chosen, off } = material(plugin, t)
-
     const plan = planPath(app, t), todo = tasks.filter((x) => x.file.path === plan)
     const p = this.body.createDiv('brain-card')
     p.createEl('h3', { text: 'Lernplan' })
     if (todo.length) todo.forEach((x) => this.taskRow(p, x))
-    else if (app.vault.getAbstractFileByPath(plan)) p.createDiv({ cls: 'brain-dim', text: 'Alles erledigt. Stark!' })
+    else if (app.vault.getAbstractFileByPath(plan) && content) p.createDiv({ cls: 'brain-dim', text: 'Alles erledigt. Stark!' })
     else if (!left) p.createDiv({ cls: 'brain-dim', text: 'Der Test ist heute. Geh nur noch die Lernkarten durch. Viel Erfolg!' })
-    else {
-      p.createDiv({ cls: 'brain-dim', text: 'Brain teilt die angehakten Unterlagen auf die Tage bis zum Test auf. Der letzte Tag ist zum Wiederholen.' })
-      p.createEl('button', { cls: 'brain-btn main', text: 'Lernplan machen' }).onclick = async () => { await writePlan(plugin, t); this.draw() }
-    }
+    else if (!content) p.createDiv({ cls: 'brain-dim', text: 'Sag zuerst, was drankommt. Brain schaut dann, was du bis dahin sonst noch hast, und gibt vollen Tagen weniger.' })
+    if (left && !content) p.createEl('button', { cls: 'brain-btn main', text: 'Inhalt wählen' }).onclick = pick
 
     const k = this.body.createDiv('brain-card')
     const own = all.filter((c) => subject && subjectOf(c.file) === subject)
@@ -662,22 +677,16 @@ export class RoomView extends ItemView {
     }
     row.createEl('button', { cls: own.length ? '' : 'main', text: own.length ? 'Mehr mit Claude machen' : 'Mit Claude machen' }).onclick = () => new CardsModal(plugin, t, () => this.draw()).open()
 
-    const m = this.body.createDiv('brain-card')
-    m.createEl('h3', { text: 'Unterlagen' })
-    m.createDiv({ cls: 'brain-dim', text: !subject ? 'Schreib das Fach in den Namen des Tests, dann stehen hier deine Unterlagen.' : list.length ? 'Nimm den Haken weg, wenn etwas nicht zum Test gehört.' : `In ${subject} ist noch nichts.` })
-    for (const f of list) {
-      const r = m.createDiv('brain-task'), l = r.createEl('label', 'brain-tick')
-      const box = l.createEl('input', { type: 'checkbox', attr: { 'aria-label': `${f.basename} gehört dazu` } })
-      box.checked = chosen.includes(f)
-      box.onchange = () => {
-        if (box.checked) off.delete(f.path)
-        else off.add(f.path)
-        plugin.settings.exams[examKey(t)] = [...off]
-        void plugin.saveSettings()
-      }
-      r.createEl('a', { text: f.basename }).onclick = () => this.show(f)
-      r.createSpan({ cls: 'when', text: f.extension === 'pdf' ? 'PDF' : f.extension === INK_EXT ? 'Mitschrift' : 'Notiz' })
+    if (!content) return
+    const m = this.body.createDiv('brain-card'), list = chosenFiles(plugin, t)
+    m.createEl('h3', { text: 'Das kommt dran' })
+    for (const { f, pages } of list) {
+      const r = m.createDiv('brain-task')
+      r.createEl('a', { text: labelOf(f) }).onclick = () => this.show(f)
+      r.createSpan({ cls: 'when', text: pages ? `Seiten ${pages}` : f.extension === 'pdf' ? 'PDF' : f.extension === INK_EXT ? 'Mitschrift' : 'Notiz' })
     }
+    if (content.topics) m.createDiv({ text: content.topics })
+    m.createEl('button', { cls: 'brain-btn', text: 'Inhalt ändern' }).onclick = pick
   }
   /** `every`: also the cards that aren't due today. */
   private practise(all: Card[], every = false) {

@@ -1,7 +1,7 @@
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { links, noSwipe, notesOf, topFolder } from './data'
 import type BrainPlugin from './main'
-import { FACE, FIT, GOLD_LIGHT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
+import { FACE, FIT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
 
 export const VIEW_UNIVERSE = 'brain-universe'
 
@@ -141,7 +141,7 @@ export class Scene {
     }
     if (this.form?.hole && here) {
       stars(false)
-      this.hole(g, see([0, 0, 0]), this.form.hole * R, here)
+      this.hole(g, see, this.form.hole, this.form.hole * R, here)
       stars(true)
     } else stars()
     g.globalCompositeOperation = 'source-over'
@@ -179,23 +179,49 @@ export class Scene {
       }
     })
   }
-  /** Light bends around the dark sphere, so it has a bright rim from every side. */
-  private hole(g: CanvasRenderingContext2D, [x, y]: V3, r: number, bright: number) {
-    const rim = g.createRadialGradient(x, y, r * 0.9, x, y, r * 1.9), h = hue(GOLD_LIGHT)
-    rim.addColorStop(0, `hsl(${h} 100% 88% / .95)`)
-    rim.addColorStop(0.16, `hsl(${h - 8} 100% 65% / .55)`)
-    rim.addColorStop(1, `hsl(${h - 20} 100% 50% / 0)`)
-    g.globalAlpha = bright
-    g.fillStyle = rim
-    g.beginPath()
-    g.arc(x, y, r * 1.9, 0, 7)
-    g.fill()
+  /** The rim shines in the colours of the streams that end there, each on its own side. */
+  private hole(g: CanvasRenderingContext2D, see: (a: V3) => V3, size: number, r: number, bright: number) {
+    const [x, y] = see([0, 0, 0]), TAU = Math.PI * 2, F = this.folders.length
+    const ends = this.folders.map((_, f) => {
+      const a = ((f + 0.5) / F) * TAU - 2.2 * Math.log(size * 1.2), [sx, sy] = see([Math.cos(a) * size * 1.2, 0, Math.sin(a) * size * 1.2])
+      return { h: hue(f), at: (Math.atan2(sy - y, sx - x) / TAU + 1) % 1 }
+    }).sort((a, b) => a.at - b.at)
+    const ring = (light: number) => {
+      const c = g.createConicGradient(0, x, y), last = ends[ends.length - 1], gap = ends[0].at + 1 - last.at
+      const col = (h: number) => `hsl(${h} 90% ${light}%)`
+      // Where the circle closes, both sides need the same colour.
+      const seam = gap && (1 - last.at) / gap < 0.5 ? last.h : ends[0].h
+      c.addColorStop(0, col(seam))
+      for (const e of ends) c.addColorStop(e.at, col(e.h))
+      c.addColorStop(1, col(seam))
+      return c
+    }
+    // A soft glow in thin rings, as a gradient can't change its colour and fade at the same time.
+    g.strokeStyle = ring(58)
+    const n = 32, wide = r * 0.8
+    g.lineWidth = (wide / n) * 2 // every ring covers half of the next, so no gaps can be seen
+    for (let i = 0; i < n; i++) {
+      g.globalAlpha = bright * 0.26 * (1 - i / n) ** 2.2
+      g.beginPath()
+      g.arc(x, y, r + (i + 0.5) * (wide / n), 0, TAU)
+      g.stroke()
+    }
     g.globalCompositeOperation = 'source-over'
-    g.fillStyle = '#020308'
+    g.globalAlpha = bright
+    const dark = g.createRadialGradient(x, y, 0, x, y, r)
+    dark.addColorStop(0.55, '#04060b')
+    dark.addColorStop(1, '#0a1222')
+    g.fillStyle = dark
     g.beginPath()
-    g.arc(x, y, r, 0, 7)
+    g.arc(x, y, r, 0, TAU)
     g.fill()
     g.globalCompositeOperation = 'lighter'
+    g.strokeStyle = ring(78)
+    g.lineWidth = Math.max(1, r * 0.035)
+    g.globalAlpha = bright * 0.85
+    g.beginPath()
+    g.arc(x, y, r, 0, TAU)
+    g.stroke()
   }
 
   private rings(g: CanvasRenderingContext2D, taken: Box[]) {

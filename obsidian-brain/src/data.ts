@@ -32,13 +32,14 @@ export const notesOf = (app: App) => filesOf(app).filter(isNote)
 export const topFolder = (f: TFile) => (f.path.includes('/') ? f.path.split('/')[0] : 'Lose Notizen')
 
 /** Opens the system's own picker, which on the iPad offers photos, camera and files. */
-export function chooseFile(el: HTMLElement, accept: string, done: (f: File) => void) {
+export function chooseFiles(el: HTMLElement, accept: string, done: (f: File[]) => void, multiple = true) {
   // Has to be part of the page, otherwise iPadOS may forget it before the choice is made.
   const input = el.createEl('input', { type: 'file', cls: 'brain-hidden', attr: { accept } })
+  input.multiple = multiple
   input.onchange = () => {
-    const f = input.files?.[0]
+    const f = Array.from(input.files ?? [])
     input.remove()
-    if (f) done(f)
+    if (f.length) done(f)
   }
   input.oncancel = () => input.remove()
   input.click()
@@ -51,6 +52,8 @@ export interface Task {
   text: string
   due: string | null
   tags: string[]
+  /** The first note it links to. */
+  link?: { path: string; page?: number }
 }
 const DUE = /(?:📅|⏳|@|due::)\s*(\d{4}-\d{2}-\d{2})/u
 
@@ -77,7 +80,8 @@ export async function openTasks(app: App): Promise<Task[]> {
         .replace(/\(\s*\)|\[\s*\]/g, '') // left over from "(due:: 2026-12-24)"
         .replace(/\s+/g, ' ')
         .trim()
-      out.push({ file, line, text, due: DUE.exec(m[1])?.[1] ?? null, tags: tags.map((t) => t.toLowerCase()) })
+      const to = /\[\[([^\]|#]+)(?:#page=(\d+))?/.exec(m[1])
+      out.push({ file, line, link: to ? { path: to[1], page: to[2] ? Number(to[2]) : undefined } : undefined, text, due: DUE.exec(m[1])?.[1] ?? null, tags: tags.map((t) => t.toLowerCase()) })
     }
   }
   return out.sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'))

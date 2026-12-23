@@ -41,6 +41,7 @@ const parts = {
     await pg.check('.brain-form input[type=checkbox]')
     await pg.fill('.brain-date', iso(9))
     await pg.press('.brain-input input', 'Enter')
+    await pg.click('.modal button:has-text("Später")') // what is on it can wait
     await pg.waitForSelector('.brain-task:has-text("Schularbeit")')
     await pg.click('.brain-task:has-text("Vokabeln") .brain-box')
     await pause(900)
@@ -527,15 +528,17 @@ const parts = {
     await pg.press('.brain-input input', 'Enter')
     await pg.waitForSelector('.brain-card:has-text("Tests") .brain-task:has-text("Physik Schularbeit")', { timeout: 1500 })
     ok('ein Satz genügt: Datum, Fach und Test werden erkannt')
+    // Right after that Brain asks what is on it.
+    for (const x of ['Skript', 'Wellen', 'Optik', 'Resonanz', 'Schwingungen']) await pg.click(`.modal .brain-task:has-text("${x}") input[type=checkbox]`)
+    await pg.click('.modal button:has-text("Lernplan machen")')
+    await pg.click('.modal button:has-text("Passt")')
     await cmd('raum-lernen')
     await pg.click('.brain-lesson:has-text("Schularbeit")')
-    await pg.click('.brain-task:has-text("Heft") input')
-    await pg.click('text=Lernplan machen')
     await pg.waitForSelector('.brain-task:has-text("alles wiederholen")', { timeout: 2000 })
     await shot('lernen')
     const plan = await pg.evaluate((d) => app.vault.adapter.read(`Physik/Lernplan Physik Schularbeit ${d}.md`), iso(5))
     const days = [...plan.matchAll(/📅 (\S+)/g)].map((m) => m[1])
-    assert.deepEqual(days, [iso(0), iso(1), iso(2), iso(3), iso(4)])
+    assert(days.length >= 3 && days.at(-1) === iso(4) && days.every((d) => d >= iso(0) && d <= iso(4)), days.join())
     assert(plan.includes('[[Physik/Skript.pdf|Skript]]') && !plan.includes('Heft') && plan.split('- [ ]').at(-1).includes('wiederholen'))
     ok('Lernplan verteilt die Unterlagen auf die Tage bis zum Test')
 
@@ -552,8 +555,149 @@ const parts = {
     assert((await text()).includes('4 Karten in Physik'))
     await pg.click('button:has-text("Alle üben")')
     for (let i = 0; i < 4; i++) { await pg.click('text=Antwort zeigen'); await pg.click('text=Gewusst') }
-    assert((await text()).includes('Für heute fertig.'))
+    await pg.waitForSelector('.brain-flash:has-text("Für heute fertig.")')
     ok('Lernkarten kommen über die Claude-App, doppelte bleiben weg')
+  },
+
+  async planen({ pg, ok, shot, cmd, pause }) {
+    const clock = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } } }, t)
+    const seiten = (n) => Array.from({ length: n }, (_, i) => `Seite ${i + 1}`)
+    await pg.evaluate(async () => { for (const s of ['Mathe', 'Physik']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) } })
+    await put(pg, 'Mathe/Am Mitschrift.pdf', notebook(...seiten(30))); await put(pg, 'Mathe/Alt.pdf', notebook(...seiten(5))); await put(pg, 'Physik/Phy Mitschrift.pdf', notebook(...seiten(6)))
+    await clock('2026-12-02T08:20') // a Wednesday
+    await pg.evaluate(() => { brain.settings.plan = 'Mi 08:00-13:00 Mathe\nDo 08:00-18:00 Physik\nFr 08:00-13:00 Physik\nMo 08:00-13:00 Physik\nDi 08:00-13:00 Mathe' })
+    await cmd('raum-zentrale')
+    const satz = async (t) => { await pg.fill('.modal .brain-input input', t); await pg.press('.modal .brain-input input', 'Enter') }
+    await pg.click('.brain-act:has-text("Hausübung")')
+    await satz('HÜ Physik Protokoll bis 7.12.')
+    await pause(500)
+    await pg.click('.brain-act:has-text("Test")')
+    await satz('Mathe Test') // without a day it asks for one
+    await pause(200)
+    assert(await pg.locator('.modal .brain-date').isVisible())
+    await satz('Mathe Test am 9.12.')
+    const zeile = (n) => `.modal .brain-task:has(.name:text-is("${n}"))`
+    await pg.click(`${zeile('Am Mitschrift')} input[type=checkbox]`)
+    await pg.fill(`${zeile('Am Mitschrift')} .pages`, '3-26')
+    await pg.fill('.brain-topics', 'Grenzwerte, Ableitung, Integral')
+    await pause(200)
+    assert((await pg.textContent('.modal .brain-said')).startsWith('24 Seiten'), await pg.textContent('.modal .brain-said'))
+    const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('.modal button:has-text("Neu vom iPad")')])
+    await chooser.setFiles({ name: 'Angabe.pdf', mimeType: 'application/pdf', buffer: Buffer.from(notebook(...seiten(4)), 'base64') })
+    await pg.waitForSelector(zeile('Angabe'))
+    await shot('test-inhalt')
+    await pg.click('.modal button:has-text("Lernplan machen")')
+    await pg.waitForSelector('.brain-day')
+    await shot('test-plan')
+    assert((await pg.textContent('.modal')).includes('lange Schule') && (await pg.textContent('.modal')).includes('Protokoll'))
+    await pg.click('.modal button:has-text("Passt")')
+    const lies = async (p) => (await pg.evaluate((p) => app.vault.adapter.read(p), p)).split('\n').filter((l) => l.startsWith('- [') && l.includes('📅')).map((l) => ({ l, done: l.startsWith('- [x]'), min: +(/\((\d+) min\)/.exec(l)?.[1] ?? 0), day: /📅 (\S+)/.exec(l)[1],
+      pages: [...l.matchAll(/\[\[Mathe\/Am Mitschrift\.pdf[^|]*\|Am Mitschrift S\. (\d+)(?:–(\d+))?\]\]/g)].flatMap((m) => Array.from({ length: +(m[2] ?? m[1]) - m[1] + 1 }, (_, i) => +m[1] + i)) }))
+    const M = 'Mathe/Lernplan Mathe Test 2026-12-09.md', alle = Array.from({ length: 24 }, (_, i) => i + 3)
+    let p = await lies(M)
+    const am = (d) => p.filter((x) => x.day === d && !x.l.includes('wiederholen')).reduce((n, x) => n + x.min, 0)
+    assert.deepEqual(p.flatMap((x) => x.pages), alle)
+    assert(p.some((x) => x.l.includes('Angabe')) && p.some((x) => x.l.includes('Grenzwerte')))
+    assert.equal(p.at(-1).day, '2026-12-08'); assert(p.at(-1).l.includes('wiederholen'))
+    // Saturday is free, Sunday has the homework for Monday, and Thursday is a long day at school.
+    assert(am('2026-12-05') > am('2026-12-06') && am('2026-12-05') > am('2026-12-03'), JSON.stringify(p.map((x) => [x.day, x.min])))
+    ok('Test eintragen fragt nach dem Inhalt, volle Tage bekommen weniger')
+
+    // One step is done, one line was written by hand, and an earlier test comes in between.
+    const saturday = am('2026-12-05'), first = p[0]
+    await pg.evaluate(async ([m, l]) => app.vault.process(app.vault.getAbstractFileByPath(m), (d) => d.replace(l, l.replace('- [ ]', '- [x]')) + '- [ ] Oma fragen\n'), [M, first.l])
+    await pg.click('.brain-act:has-text("Test")')
+    await satz('Physik Test am 7.12.')
+    await pg.click(`${zeile('Phy Mitschrift')} input[type=checkbox]`)
+    await pg.click('.modal button:has-text("Lernplan machen")')
+    await pg.waitForSelector('.brain-day')
+    await pg.click('.modal button:has-text("Passt")')
+    const roh = await pg.evaluate((m) => app.vault.adapter.read(m), M)
+    assert(roh.includes('- [ ] Oma fragen'))
+    p = await lies(M)
+    assert.deepEqual(p.flatMap((x) => x.pages).sort((a, b) => a - b), alle)
+    assert(p.some((x) => x.done && x.l === first.l.replace('- [ ]', '- [x]')) && am('2026-12-05') < saturday, `${am('2026-12-05')} ${saturday}`)
+    ok('ein zweiter Test verschiebt den Plan, Erledigtes und Eigenes bleibt')
+
+    // Nothing was learnt for two days: what is left moves on, and a tap opens the page.
+    await clock('2026-12-04T15:00')
+    await cmd('raum-lernen')
+    await pause(400)
+    p = await lies(M)
+    assert(p.filter((x) => !x.done).every((x) => x.day >= '2026-12-04') && p.flatMap((x) => x.pages).length === 24)
+    await pg.click('.brain-lesson:has-text("Mathe Test")')
+    await shot('lernplan')
+    await pg.click('.brain-task a:has-text("Am Mitschrift S.")')
+    await pg.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Mathe/Am Mitschrift.pdf')
+    await clock('2026-12-10T15:00')
+    await cmd('raum-lernen')
+    await pause(400)
+    p = await lies(M)
+    assert(p.length && p.every((x) => x.done))
+    ok('Versäumtes rückt nach, nach dem Test bleibt nichts Offenes übrig')
+  },
+
+  async hinzu({ pg, ok, shot, cmd, pause, pen }) {
+    const clock = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } } }, t)
+    await pg.evaluate(async () => { for (const s of ['Physik', 'Labor', 'Mathe']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) } })
+    await put(pg, 'Physik/Phy Mitschrift.pdf', notebook('eins', 'zwei')); await put(pg, 'Physik/Phy Hausuebung.pdf', notebook('eins')); await put(pg, 'Physik/Skript.pdf', notebook('eins'))
+    await clock('2026-12-02T08:20')
+    await pg.evaluate(() => { brain.settings.plan = 'Mi 08:00-13:00 Labor' })
+    await cmd('raum-zentrale')
+    const png = Buffer.from(await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 80; c.getContext('2d').fillRect(9, 9, 20, 20); return c.toDataURL().split(',')[1] }), 'base64')
+    const waehle = async (sel, ...files) => { const [c] = await Promise.all([pg.waitForEvent('filechooser'), pg.click(sel)]); await c.setFiles(files) }
+    const pdf = (name, ...p) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(notebook(...p), 'base64') }), bild = { name: 'image.png', mimeType: 'image/png', buffer: png }
+    const doc = (p) => pg.evaluate(async (p) => JSON.parse(await app.vault.adapter.read(p)), p)
+
+    await pg.click('.brain-act:has-text("Datei")')
+    assert((await pg.textContent('.modal')).includes('Ist das für Labor?'))
+    await shot('hinzu-fach')
+    await pg.click('.modal button:has-text("Ja, für Labor")')
+    await waehle('.modal button:has-text("eigene Datei")', pdf('Angabe.pdf', 'x'), bild)
+    await pg.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Labor/Angabe.pdf')
+    assert.equal((await doc('Labor/2026-12-02 Labor Foto.mitschrift')).pages[0].h, 1333)
+    // Writing in the lesson starts a note of its own, not the photo.
+    await pause(900) // the PDF comes to the front only once it is loaded
+    await cmd('mitschreiben')
+    await pg.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Labor/2026-12-02 Labor.mitschrift')
+    ok('während der Stunde fragt Hinzufügen nach dem aktuellen Fach')
+
+    await cmd('hinzufuegen')
+    await pg.click('.modal .brain-pick button:text-is("Physik")')
+    const orte = await pg.locator('.modal .brain-place b').allTextContents()
+    assert.deepEqual(orte, ['Als eigene Datei', 'Phy Mitschrift', 'Phy Hausuebung', 'Skript'])
+    await shot('hinzu-ort')
+    await waehle('.modal .brain-place:has-text("Phy Hausuebung")', pdf('Blatt.pdf', 'a', 'b'))
+    const H = 'Physik/2026-12-02 Physik Phy Hausuebung.mitschrift'
+    await pg.waitForFunction((h) => app.workspace.getActiveFile()?.path === h, H)
+    assert.deepEqual((await doc(H)).pages.map((p) => `${p.bg.file} ${p.bg.page}`), ['Physik/Phy Hausuebung.pdf 1', 'Physik/Anhänge/Blatt.pdf 1', 'Physik/Anhänge/Blatt.pdf 2'])
+    // Now it is open and has a stroke that may not be saved yet.
+    await pause(600)
+    const lage = await pg.evaluate(() => { const v = app.workspace.getLeavesOfType('brain-ink').map((l) => l.view).find((v) => v.file?.path.includes('Hausuebung')), t = v.scroller.getBoundingClientRect().top; return v.els.map((e) => Math.round(e.getBoundingClientRect().top - t)) })
+    assert(Math.abs(lage[1]) < 30, `Seite 2 ist nicht oben: ${lage}`)
+    const b = await pg.locator('.workspace-leaf.mod-active .brain-ink-page').nth(1).boundingBox()
+    const y = Math.max(b.y, 210) + 150
+    await pen([[b.x + 100, y], [b.x + 160, y + 10], [b.x + 240, y]])
+    assert.equal(await pg.evaluate(() => app.workspace.getLeavesOfType('brain-ink').map((l) => l.view).filter((v) => v.file?.path.includes('Hausuebung')).flatMap((v) => v.doc.pages.flatMap((p) => p.s)).length), 1, 'der Strich fehlt schon vor dem Anhängen')
+    await cmd('hinzufuegen')
+    await pg.click('.modal .brain-pick button:text-is("Physik")')
+    assert.equal(await pg.locator('.modal .brain-place:has-text("Phy Hausuebung")').count(), 1)
+    await waehle('.modal .brain-place:has-text("Phy Hausuebung")', bild)
+    await pause(2600)
+    const d = await doc(H)
+    assert.equal(d.pages.length, 4)
+    assert(d.pages[3].bg.file.startsWith('Physik/Anhänge/image') && d.pages.flatMap((p) => p.s).length === 1, JSON.stringify(d.pages.map((p) => [p.bg, p.s.length])))
+    ok('hinten an ein Heft anhängen, Geschriebenes bleibt')
+    await cmd('raum-zentrale')
+    for (const [q, want] of [['insert test termin', 'Testtermin'], ['Testtermin eintragen', 'Testtermin'], ['PDF hinzufügen', 'Ist das für Labor?'], ['add a file', 'Ist das für Labor?']]) {
+      await pg.fill('.brain-hero input', q)
+      await pg.press('.brain-hero input', 'Enter')
+      await pause(300)
+      assert.equal(await pg.textContent('.modal .modal-title').catch(() => 'nichts'), want, q)
+      await pg.keyboard.press('Escape')
+      await pause(200)
+    }
+    ok('Hinzufügen und Test eintragen gehen auch über das Eingabefeld')
   },
 
   async lupe({ pg, ok, shot, cmd, pause, pen }) {

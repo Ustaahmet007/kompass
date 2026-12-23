@@ -36,7 +36,7 @@ exports.start = async (name, zip) => {
   fs.mkdirSync(path.join(dir, 'obsidian'))
   fs.writeFileSync(path.join(dir, 'obsidian/obsidian.json'), JSON.stringify({ vaults: { a: { path: vault, ts: 1, open: true } }, updateDisabled: true }))
   const proc = spawn('xvfb-run', ['-a', '-s', '-screen 0 1600x1300x24', bin, '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`], {
-    env: { ...process.env, XDG_CONFIG_HOME: dir, HOME: dir }, stdio: 'ignore', detached: true,
+    env: { ...process.env, LC_ALL: 'C.UTF-8', XDG_CONFIG_HOME: dir, HOME: dir }, stdio: 'ignore', detached: true,
   })
   running.set(proc, dir)
   const close = async () => { stop(proc); await exports.pause(300); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }

@@ -1,6 +1,7 @@
 import { App, Modal, Notice, setIcon } from 'obsidian'
 import { addTask, daysUntil, parseIso, relDays } from './data'
 import { readPlan, subjects } from './lessons'
+import { entered } from './plan'
 import { subjectIn, understand } from './when'
 import type BrainPlugin from './main'
 
@@ -14,14 +15,16 @@ export function lineInput(host: HTMLElement, placeholder: string, icon: string, 
 }
 
 /** One line for homework and tests. Below it stands what Brain understood, before anything is saved. */
-export function taskForm(host: HTMLElement, plugin: BrainPlugin, saved: () => void, subject = '', value = '') {
+export function taskForm(host: HTMLElement, plugin: BrainPlugin, saved: () => void, subject = '', value = '', test = false) {
   const { app } = plugin, all = subjects(app), plan = readPlan(plugin.settings.plan)
   const read = (v: string) => understand(subject && !subjectIn(v, all) ? `${subject}: ${v}` : v, all, plan)
-  const line = lineInput(host, subject ? 'Nr. 5 bis morgen' : 'HÜ Mathe Nr. 5 bis morgen', 'plus', async (v) => {
+  const line = lineInput(host, test ? 'Physik Test am Freitag' : subject ? 'Nr. 5 bis morgen' : 'HÜ Mathe Nr. 5 bis morgen', 'plus', async (v) => {
     const s = read(v), due = date.value || null
+    if (test && !due) return void new Notice('Wann ist der Test? Wähl noch den Tag aus.')
     await addTask(app, exam.checked && !/#\p{L}/u.test(s.text) ? `${s.text} #test` : s.text, due)
     new Notice(`Eingetragen: ${s.text}${due ? `, ${relDays(daysUntil(due))}` : ''}`)
     saved()
+    await entered(plugin, exam.checked, due, s.text)
   }, value)
   const more = host.createDiv('brain-form')
   const l = more.createEl('label')
@@ -36,7 +39,7 @@ export function taskForm(host: HTMLElement, plugin: BrainPlugin, saved: () => vo
   const show = () => {
     const s = read(line.value)
     if (!dated) date.value = line.value.trim() ? s.due ?? '' : ''
-    if (!chosen) exam.checked = !!line.value.trim() && s.exam
+    if (!chosen) exam.checked = test || (!!line.value.trim() && s.exam)
     hint.setText(line.value.trim() ? [s.subject, date.value && `${parseIso(date.value).toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })} (${relDays(daysUntil(date.value))})`].filter(Boolean).join(' · ') : '')
   }
   line.oninput = show
@@ -47,11 +50,11 @@ export function taskForm(host: HTMLElement, plugin: BrainPlugin, saved: () => vo
 }
 
 export class TaskModal extends Modal {
-  constructor(app: App, private plugin: BrainPlugin, private subject: string, private value = '') { super(app) }
+  constructor(app: App, private plugin: BrainPlugin, private subject: string, private value = '', private test = false) { super(app) }
   onOpen() {
-    this.titleEl.setText(this.subject ? `Hausübung oder Test in ${this.subject}` : 'Hausübung oder Test')
+    this.titleEl.setText(this.test ? 'Testtermin' : this.subject ? `Hausübung oder Test in ${this.subject}` : 'Hausübung oder Test')
     this.contentEl.addClass('brain-app', 'brain-modal')
-    const i = taskForm(this.contentEl, this.plugin, () => this.close(), this.subject, this.value)
+    const i = taskForm(this.contentEl, this.plugin, () => this.close(), this.subject, this.value, this.test)
     // What was typed already only needs a look and a tap.
     if (!this.value) window.setTimeout(() => i.focus(), 50)
   }

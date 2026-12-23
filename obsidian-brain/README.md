@@ -83,9 +83,13 @@ Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
 
 ## Lernen
 
-Unter **Lernen** auf einen Test tippen. Brain teilt deine Unterlagen auf die Tage bis zum Test auf. **Lernkarten** macht Claude in der Claude-App: Auftrag kopieren, dort einfügen, Antwort zurückkopieren. Das braucht keinen API-Schlüssel. Mitschriften aus Brain hängst du dort als PDF an.
+**Test** auf der Startseite antippen und zum Beispiel „Physik Test am Freitag" eintippen. Brain fragt, was drankommt: Hefte aus Brain (auch nur bestimmte Seiten), neue Dateien vom iPad oder Themen. Daraus wird ein Lernplan bis zum Test. Lange Schultage, Hausübungen und andere Tests bekommen weniger Lernstoff, Versäumtes rückt am nächsten Tag nach, und der letzte Tag ist zum Wiederholen.
+
+**Lernkarten** macht Claude in der Claude-App: Auftrag kopieren, dort einfügen, Antwort zurückkopieren. Das braucht keinen API-Schlüssel. Mitschriften aus Brain hängst du dort als PDF an.
 
 ## Mitschreiben
+
+**Datei, PDF oder Foto** auf der Startseite fragt zuerst, ob es für die aktuelle Stunde ist, und dann wohin: als eigene Datei oder hinten an ein Heft. Das Original eines PDF-Hefts bleibt unverändert, Brain legt eine Mitschrift darüber an.
 
 **Mitschreiben** fragt nur nach dem Fach und legt die Mitschrift mit Datum in dessen Ordner. Das Fach, das du sonst um diese Zeit hattest, steht oben. Mit einem **Stundenplan** in den Einstellungen (eine Stunde pro Zeile, etwa `Mo 08:00-08:50 Mathe`) fragt es während der Stunde gar nicht mehr. Gibt es heute schon eine, geht es dort weiter. Das **Thema** über der Seite ist freiwillig und wird Teil des Namens.
 
