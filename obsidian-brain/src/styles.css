@@ -59,6 +59,10 @@
   .brain-sky canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: pan-y; }
   .brain-body.room-zentrale { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: calc(100% - 60px); pointer-events: none; transition: opacity 0.35s; }
   .brain-body.room-zentrale > * { pointer-events: auto; }
+  .brain-whole.brain-whole { display: none; position: absolute; z-index: 2; top: 76px; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid var(--b-line); background: rgba(14, 22, 38, 0.9); box-shadow: none; color: #dbe8ef; font-size: 15px; }
+  &.near .brain-whole { display: block; }
+  &.near .brain-sky canvas { touch-action: none; }
+  &.near .room-zentrale .brain-hero, &.near .room-zentrale .brain-deck, &.near .room-zentrale .brain-start { visibility: hidden; }
   &.flying .brain-body, &.flying .brain-nav { opacity: 0; pointer-events: none; }
   .brain-hero.brain-hero { width: 100%; max-width: 680px; margin: 12px auto 0; text-align: center; pointer-events: none; }
   .brain-hero > * { pointer-events: auto; }

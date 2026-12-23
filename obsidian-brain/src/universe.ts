@@ -311,17 +311,22 @@ export class Sky {
   /** Stays on the star it flew to until it is sent home. */
   private held = false
   private fresh = true
+  private host: HTMLElement | null = null
+  private pinch: { d: number; x: number; y: number } | null = null
+  private back = this.el.createEl('button', { cls: 'brain-whole', text: 'Alles zeigen' })
   private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private o: () => UniverseSettings, private pages: (f: TFile) => number, tap: (f: TFile | null) => void) {
     const c = this.canvas
+    this.back.onclick = () => this.whole()
     let from: { id: number; x: number; y: number; moved: number } | null = null
     c.addEventListener('pointerdown', (e) => { from ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 } })
     c.addEventListener('pointermove', (e) => {
       if (from?.id !== e.pointerId) return
+      if (this.pinch) return void (from = null)
       const dx = e.clientX - from.x
       from.moved += Math.abs(dx) + Math.abs(e.clientY - from.y)
-      if (!this.held) this.scene.yaw -= dx * 0.006
+      if (!this.held) this.scene.yaw -= (dx * 0.006) / Math.max(1, this.scene.zoom)
       from.x = e.clientX
       from.y = e.clientY
     })
@@ -330,14 +335,57 @@ export class Sky {
       const was = from
       if (was?.id !== e.pointerId) return
       from = null
-      if (was.moved > 8) return
+      if (was.moved > 8 || this.pinch) return
       if (this.trip?.p) return this.land() // in a hurry
       const r = c.getBoundingClientRect()
-      tap(this.scene.hit(e.clientX - r.left, e.clientY - r.top, 20)?.file ?? null)
+      const f = this.scene.hit(e.clientX - r.left, e.clientY - r.top, 20)?.file ?? null
+      if (f || !this.near) tap(f)
     })
   }
   get flying() { return !!this.trip }
+  get pinching() { return !!this.pinch }
+  /** Zoomed in by hand: the question and the cards step aside. */
+  private get near() { return !!this.host?.hasClass('near') }
+  /** Two fingers zoom anywhere on the start page, also above the cards. */
+  private fingers(host: HTMLElement) {
+    const measure = ({ touches: [a, b] }: TouchEvent) => ({ d: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 })
+    const stop = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); e.stopPropagation() }
+    host.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 2 || this.el.parentElement !== host || this.held || this.trip) return
+      stop(e)
+      this.pinch = measure(e)
+    }, { passive: false })
+    host.addEventListener('touchmove', (e) => {
+      const was = this.pinch, s = this.scene
+      if (!was || e.touches.length < 2) return
+      stop(e)
+      const now = (this.pinch = measure(e)), r = this.canvas.getBoundingClientRect(), z = Math.max(0.8, Math.min(7, (s.zoom * now.d) / was.d)), k = z / s.zoom
+      // What lies between the fingers stays between them.
+      const [cx, cy] = [r.left + r.width / 2, r.top + r.height * (0.5 + s.drop)]
+      s.panX = now.x - cx - (was.x - cx - s.panX) * k
+      s.panY = now.y - cy - (was.y - cy - s.panY) * k
+      s.zoom = z
+      host.toggleClass('near', z > 1.2)
+    }, { passive: false })
+    const end = (e: TouchEvent) => {
+      if (!this.pinch || e.touches.length > 1) return
+      // The finger that lifts last must not count as a tap.
+      window.setTimeout(() => { this.pinch = null }, 60)
+      if (!this.near) this.whole()
+    }
+    host.addEventListener('touchend', end)
+    host.addEventListener('touchcancel', end)
+  }
+  /** Back to all of it, with the question and the cards. */
+  whole(ms = 600) {
+    this.host?.removeClass('near')
+    if (ms) return void this.go(null, 1, 0.5, 0.5, ms)
+    this.land()
+    this.scene.zoom = 1
+    this.scene.panX = this.scene.panY = 0
+  }
   show(host: HTMLElement, files: TFile[], pairs: [string, string][]) {
+    if (this.host !== host) this.fingers((this.host = host))
     if (!this.scene.shape) this.scene.face(this.o().shape)
     this.from = [files, pairs]
     this.build()
@@ -348,29 +396,29 @@ export class Sky {
       this.raf = requestAnimationFrame(loop)
       const h0 = host.clientHeight
       // 30 frames per second are plenty while nothing flies.
-      if (!this.el.isShown() || !h0 || (!this.trip && frame++ % 2)) return
+      if (!this.el.isShown() || !h0 || (!this.trip && !this.pinch && frame++ % 2)) return
       const dt = Math.min(0.05, (t - last) / 1000)
       last = t
       if (this.canvas.clientHeight !== h0) this.canvas.style.height = `${h0}px`
-      if (!this.trip && !this.held && !this.still) this.scene.yaw += dt * 0.05 * this.o().speed
+      if (!this.trip && !this.held && !this.still && !this.near) this.scene.yaw += dt * 0.05 * this.o().speed
       const { shape } = this.o(), tilt = FACE[shape][1]
       if (shape !== this.scene.shape) this.build() // chosen here or in the full view
       this.scene.pitch += (tilt - this.scene.pitch) * 0.08
       // Into the free space: below the question, or above the pictures of the shapes.
-      const drop = host.hasClass('flying') || host.hasClass('asked') ? 0 : host.hasClass('forms') ? -0.09 : 0.12
+      const drop = this.near || this.pinch ? this.scene.drop : host.hasClass('flying') || host.hasClass('asked') ? 0 : host.hasClass('forms') ? -0.09 : 0.12
       this.scene.drop = this.fresh ? drop : this.scene.drop + (drop - this.scene.drop) * 0.08
       this.fresh = false
       const { g, w, h } = fitCanvas(this.canvas)
       this.move(w, h)
       if (frame % 20 < 2) {
         const c = this.canvas.getBoundingClientRect()
-        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll('.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start, .brain-forms'), (e): Box => {
+        this.avoid = host.hasClass('flying') ? [] : Array.from(host.querySelectorAll(this.near ? '.brain-nav button, .brain-whole' : '.brain-nav button, .brain-hero h1, .brain-hero > .brain-dim, .brain-input, .brain-hero .brain-chips button, .brain-answer:not(:empty), .brain-deck .brain-card, .brain-start, .brain-forms'), (e): Box => {
           const r = e.getBoundingClientRect()
           return [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]
         }).filter((b) => b[2] > b[0])
       }
       // From far away only the subjects, on the way to a star also the notes around it.
-      this.scene.draw(g, w, h, { ...this.o(), names: true, notes: false, avoid: host.hasClass('flying') ? [] : this.avoid })
+      this.scene.draw(g, w, h, { ...this.o(), names: true, notes: this.near && this.scene.zoom > 1.8, avoid: host.hasClass('flying') ? [] : this.avoid })
     }
     this.raf = requestAnimationFrame(loop)
   }
@@ -421,10 +469,14 @@ export class Sky {
     this.scene.focus = -1
     this.scene.glow = new Set([f.path])
     // Chosen from the answers, the galaxy has already turned to it.
-    await (this.held ? this.go(p, 4, 0.5, 0.5, 1300) : this.go(p, 4, 0.5, 0.5, 2700, true))
+    // Close up, a long turn would only be a blur.
+    const near = this.near
+    this.host?.removeClass('near')
+    await (this.held || near ? this.go(p, 4, 0.5, 0.5, 1300) : this.go(p, 4, 0.5, 0.5, 2700, true))
   }
   /** Turns to a subject, or to several notes that shine. */
   look(subject: string | null, files: TFile[]) {
+    this.host?.removeClass('near')
     this.scene.glow = new Set(files.map((f) => f.path))
     const p = (subject && this.scene.hub(subject)) || (files[0] && this.scene.find(files[0].path))
     // Beside the answer, or below it where there is no room.

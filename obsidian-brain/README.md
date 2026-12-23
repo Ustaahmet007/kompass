@@ -57,7 +57,7 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Zentrale: sag, was du brauchst
 
-Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stundenplan, und du antwortest in einem Satz. Die Galaxie dreht sich dann, bis der richtige Stern vorne ist, zoomt hinein, und die Datei geht auf. Ein Tipp kürzt den Flug ab. Das geht ohne Claude und kostet nichts.
+Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stundenplan, und du antwortest in einem Satz. Die Galaxie dreht sich dann, bis der richtige Stern vorne ist, zoomt hinein, und die Datei geht auf. Ein Tipp kürzt den Flug ab. Mit zwei Fingern zoomst du auch selbst hinein, „Alles zeigen" bringt dich zurück. Das geht ohne Claude und kostet nichts.
 
 | Du schreibst | Es passiert |
 |---|---|

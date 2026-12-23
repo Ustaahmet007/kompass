@@ -81,7 +81,7 @@ export class RoomView extends ItemView {
       check()
     }, 1500, true)
     const check = () => {
-      if (!this.contentEl.isShown() || this.asked || this.practising || this.sky?.flying || (this.room === 'mitschriften' && this.query)) return
+      if (!this.contentEl.isShown() || this.asked || this.practising || this.sky?.flying || this.sky?.pinching || (this.room === 'mitschriften' && this.query)) return
       if (!(this.stale || this.day !== iso() || (this.room === 'zentrale' && this.moment !== this.lesson()))) return
       // Don't redraw under someone who is typing; the next check catches up.
       const at = document.activeElement
@@ -131,7 +131,7 @@ export class RoomView extends ItemView {
       if (on) window.setTimeout(() => { nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2 })
     }
     // Tapping a room again leads back to its first page.
-    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; void this.go(r) })
+    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; this.sky?.whole(0); void this.go(r) })
     const extra = !MAIN.includes(this.room)
     tab(extra ? ROOMS[this.room][1] : 'ellipsis', extra ? ROOMS[this.room][0] : 'Mehr', extra, (e) => {
       const m = new Menu()
@@ -141,6 +141,7 @@ export class RoomView extends ItemView {
     this.asked = this.practising = false
     el.removeClass('asked', 'flying', 'forms')
     el.toggleClass('home', this.room === 'zentrale')
+    if (this.room !== 'zentrale') this.sky?.whole(0)
     this.body = el.createDiv(`brain-body room-${this.room}`)
     const run = this.run
     const done = () => { if (run === this.run) el.scrollTop = this.room === 'claude' ? el.scrollHeight : top }
