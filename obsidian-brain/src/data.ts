@@ -29,6 +29,11 @@ export function sourceOf(app: App, path: string) {
 /** PDFs count as well: notebooks from other handwriting apps arrive as PDF. */
 export const isNote = (f: TFile) => ['md', INK_EXT, 'pdf'].includes(f.extension)
 export const notesOf = (app: App) => filesOf(app).filter(isNote)
+/** Subjects come first, so that a new folder next to them doesn't change their colours. */
+export function foldersOf(files: TFile[]) {
+  const all = [...new Set(files.map(topFolder))], own = new Set(files.filter((f) => f.path === `${topFolder(f)}/${topFolder(f)}.md`).map(topFolder))
+  return all.sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || a.localeCompare(b))
+}
 export const topFolder = (f: TFile) => (f.path.includes('/') ? f.path.split('/')[0] : 'Lose Notizen')
 
 /** Opens the system's own picker, which on the iPad offers photos, camera and files. */

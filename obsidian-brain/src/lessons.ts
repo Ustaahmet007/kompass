@@ -1,6 +1,6 @@
 // Which subject a handwritten note belongs to, and how it is named: "Physik/2026-12-23 Physik Optik.mitschrift".
 import { App, Modal, TFile, TFolder, setIcon } from 'obsidian'
-import { INK_EXT, cleanName, filesOf, freePath, iso, notesOf, parseIso, topFolder } from './data'
+import { INK_EXT, cleanName, filesOf, foldersOf, freePath, iso, notesOf, parseIso, topFolder } from './data'
 import { hue } from './shapes'
 import type BrainPlugin from './main'
 
@@ -69,15 +69,15 @@ const ICONS: Record<string, string> = {
   labor: 'flask-conical', werkstätte: 'wrench', geografie: 'globe', geschichte: 'landmark', biologie: 'leaf', chemie: 'test-tube', musik: 'music', sport: 'dumbbell', religion: 'sun', wirtschaft: 'trending-up', recht: 'scale', kunst: 'palette', informatik: 'monitor',
 }
 /** Gives an element the colour that this subject has in the galaxy. */
-export function tint(app: App, el: HTMLElement, subject: string) {
-  const folders = [...new Set(notesOf(app).map(topFolder))].sort((a, b) => a.localeCompare(b)), i = folders.indexOf(subject)
-  el.style.setProperty('--h', String(Math.round(hue(Math.max(0, i)))))
+export function tint(app: App, el: HTMLElement, subject: string | null) {
+  const folders = foldersOf(notesOf(app)), i = subject ? folders.indexOf(subject) : -1
+  el.style.setProperty('--h', i < 0 ? '190' : String(Math.round(hue(i))))
   return el
 }
 /** The sign of a subject. One that Brain doesn't know gets its first letter. */
-export function badge(host: HTMLElement, subject: string) {
+export function badge(host: HTMLElement, subject: string, icon = '') {
   const s = host.createSpan('brain-badge')
-  setIcon(s, ICONS[subject.toLowerCase()] ?? '')
+  setIcon(s, ICONS[subject.toLowerCase()] ?? (subject ? '' : icon))
   if (!s.querySelector('svg')) s.setText(subject.slice(0, 1).toUpperCase())
   return s
 }

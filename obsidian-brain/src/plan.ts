@@ -1,9 +1,9 @@
 // The study planner: what a test is about, how much that is, and on which days it fits best next to everything else.
 import { App, FuzzySuggestModal, Modal, TFile, setIcon } from 'obsidian'
-import { INK_EXT, Task, addDays, appendTo, chooseFiles, cleanName, daysUntil, isExam, iso, notesOf, openTasks, relDays } from './data'
+import { INK_EXT, Task, addDays, appendTo, chooseFiles, cleanName, daysUntil, isExam, iso, notesOf, openTasks, parseIso, relDays } from './data'
 import { importFiles } from './add'
 import { notesFor } from './ask'
-import { niceDay, readPlan, subjects, topicOf } from './lessons'
+import { badge, niceDay, readPlan, subjects, tint, topicOf } from './lessons'
 import { subjectIn } from './when'
 import type BrainPlugin from './main'
 
@@ -216,6 +216,7 @@ export class ContentModal extends Modal {
   constructor(private plugin: BrainPlugin, private exam: Task, private done: () => void) { super(plugin.app) }
   onOpen() {
     this.contentEl.addClass('brain-app', 'brain-modal')
+    this.modalEl.addClass('brain-sheet')
     const had = this.plugin.settings.content[examKey(this.exam)], subject = examSubject(this.app, this.exam)
     this.topics = had?.topics ?? ''
     const chosen = new Map(chosenFiles(this.plugin, this.exam).map((x) => [x.f, x.pages]))
@@ -228,13 +229,25 @@ export class ContentModal extends Modal {
     if (!this.list.some((x) => x.f === f)) this.list.push(e)
     else this.list.find((x) => x.f === f)!.on = true
   }
+  /** What it is about: the subject, the day, and how long it is until then. */
+  private head() {
+    const { exam, contentEl: el } = this, subject = examSubject(this.app, exam), left = daysUntil(exam.due!)
+    tint(this.app, el, subject)
+    const c = el.createDiv('brain-said banner')
+    badge(c, subject ?? '', 'graduation-cap')
+    const t = c.createDiv('text')
+    t.createEl('b', { text: exam.text })
+    t.createEl('small', { text: parseIso(exam.due!).toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' }) })
+    c.createSpan({ cls: 'left', text: relDays(left) })
+  }
   private choose() {
     const el = this.contentEl, { plugin, exam } = this, subject = examSubject(this.app, exam)
     el.empty()
     this.titleEl.setText('Was kommt dran?')
-    el.createDiv({ cls: 'brain-dim', text: `${exam.text}, ${niceDay(exam.due!)} (${relDays(daysUntil(exam.due!))}). Hak an, was drankommt. Bei langen Heften kannst du die Seiten dazuschreiben, zum Beispiel 8-15.` })
+    this.head()
+    el.createDiv({ cls: 'brain-label', text: 'Tipp an, was drankommt. Seiten kannst du eingrenzen, zum Beispiel 8-15.' })
     const box = el.createDiv('brain-content')
-    const sum = createDiv('brain-said'), go = createEl('button', { cls: 'brain-btn main', text: 'Lernplan machen' })
+    const sum = createDiv('brain-said sum'), go = createEl('button', { cls: 'brain-btn main', text: 'Lernplan machen' })
     const total = () => {
       const n = this.list.filter((x) => x.on).reduce((a, x) => a + pageList(x.pages, x.of).length, 0), m = n * PAGE + this.topics.split(/[,;\n]/).filter((x) => x.trim()).length * TOPIC
       sum.setText(m ? `${n ? `${n} ${n === 1 ? 'Seite' : 'Seiten'}, ` : ''}etwa ${hours(m)} zu lernen` : '')
@@ -245,9 +258,9 @@ export class ContentModal extends Modal {
       const r = box.createDiv('brain-task'), id = `brain-c-${this.list.indexOf(x)}`
       const tick = r.createEl('label', 'brain-tick').createEl('input', { type: 'checkbox', attr: { id } })
       tick.checked = x.on
-      r.createEl('label', { cls: 'brain-grow name', text: labelOf(x.f), attr: { for: id } })
+      r.createEl('label', { cls: 'name', text: labelOf(x.f), attr: { for: id } })
       const p = r.createEl('input', { type: 'text', cls: 'pages', value: x.pages, attr: { 'aria-label': `Seiten aus ${labelOf(x.f)}`, inputmode: 'numeric' } })
-      const show = () => { p.placeholder = x.of > 1 ? `alle ${x.of}` : ''; p.toggle(x.on && x.of > 1) }
+      const show = () => { p.placeholder = x.of > 1 ? `alle ${x.of}` : ''; p.toggle(x.on && x.of > 1); r.toggleClass('on', x.on) }
       void countPages(plugin, x.f).then((n) => { x.of = n; show(); total() })
       tick.onchange = () => { x.on = tick.checked; show(); total() }
       p.oninput = () => { x.pages = p.value; total() }
@@ -262,8 +275,8 @@ export class ContentModal extends Modal {
     chip('search', 'Andere aus Brain', () => new NotePicker(this.app, notesOf(this.app).filter((f) => !this.list.some((x) => x.f === f)), (f) => { this.put(f, true); this.choose() }).open())
     const topics = el.createEl('input', { type: 'text', cls: 'brain-topics', value: this.topics, placeholder: 'Themen ohne Unterlagen, mit Beistrich getrennt', attr: { 'aria-label': 'Themen' } })
     topics.oninput = () => { this.topics = topics.value; total() }
-    el.append(sum)
     const row = el.createDiv('brain-row end')
+    row.append(sum)
     row.createEl('button', { cls: 'brain-btn', text: 'Später' }).onclick = () => this.close()
     row.append(go)
     go.onclick = async () => {
@@ -278,20 +291,24 @@ export class ContentModal extends Modal {
   private plan(r?: Result) {
     const el = this.contentEl, { exam } = this
     el.empty()
-    this.titleEl.setText(`Dein Lernplan: ${exam.text}`)
+    this.titleEl.setText('Dein Lernplan')
+    this.head()
     if (!r) el.createDiv({ cls: 'brain-dim', text: 'Der Test wurde in der Zwischenzeit geändert. Öffne ihn unter „Lernen" noch einmal.' })
     else {
       const min = r.parts.reduce((a, p) => a + p.min, 0), left = daysUntil(exam.due!)
       el.createDiv({ cls: 'brain-dim', text: !left ? 'Der Test ist heute. Viel Erfolg!' : `Etwa ${hours(min)} auf ${r.parts.length === 1 ? 'einen Tag' : `${r.parts.length} Tage`} verteilt. Volle Tage bekommen weniger.` })
       if (r.tight) el.createDiv({ cls: 'brain-tight', text: 'Das wird eng. Nimm weniger Seiten, oder fang mit dem Wichtigsten an.' })
-      const box = el.createDiv('brain-content')
+      const box = el.createDiv('brain-content days'), most = Math.max(REVIEW, ...r.parts.map((p) => p.min))
       const day = (d: number, what: string, m: number, why: string[]) => {
-        const x = box.createDiv('brain-day')
-        const h = x.createDiv('brain-row')
-        h.createEl('b', { cls: 'brain-grow', text: d < 2 ? (d ? 'Morgen' : 'Heute') : niceDay(iso(addDays(new Date(), d))) })
-        h.createSpan({ cls: 'brain-dim', text: hours(m) })
-        x.createDiv({ text: what })
-        if (why.length) x.createDiv({ cls: 'brain-dim', text: `Außerdem: ${why.slice(0, 3).join(', ')}${why.length > 3 ? ` und ${why.length - 3} weitere` : ''}` })
+        const x = box.createDiv('brain-day'), at = addDays(new Date(), d)
+        const when = x.createDiv('date')
+        when.createEl('small', { text: d < 2 ? (d ? 'Morgen' : 'Heute') : at.toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '') })
+        when.createEl('b', { text: `${at.getDate()}.${at.getMonth() + 1}.` })
+        const t = x.createDiv('what')
+        t.createDiv({ text: what })
+        t.createDiv('bar').createDiv().style.width = `${Math.max(4, Math.round((m / most) * 100))}%`
+        x.createSpan({ cls: 'min', text: hours(m) })
+        if (why.length) t.createDiv({ cls: 'brain-dim', text: `Außerdem: ${why.slice(0, 3).join(', ')}${why.length > 3 ? ` und ${why.length - 3} weitere` : ''}` })
       }
       for (const p of r.parts) day(p.in, text(p.units).replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1'), p.min, r.days[p.in].why.filter((w) => w !== `vor ${exam.text}`))
       if (left) day(left - 1, 'Alles wiederholen und Lernkarten üben', REVIEW, r.days[left - 1].why.filter((w) => w !== `vor ${exam.text}`))

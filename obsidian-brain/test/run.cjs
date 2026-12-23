@@ -581,7 +581,7 @@ const parts = {
     await pg.fill(`${zeile('Am Mitschrift')} .pages`, '3-26')
     await pg.fill('.brain-topics', 'Grenzwerte, Ableitung, Integral')
     await pause(200)
-    assert((await pg.textContent('.modal .brain-said')).startsWith('24 Seiten'), await pg.textContent('.modal .brain-said'))
+    assert((await pg.textContent('.modal .brain-said.sum')).startsWith('24 Seiten'), await pg.textContent('.modal .brain-said.sum'))
     const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('.modal button:has-text("Neu vom iPad")')])
     await chooser.setFiles({ name: 'Angabe.pdf', mimeType: 'application/pdf', buffer: Buffer.from(notebook(...seiten(4)), 'base64') })
     await pg.waitForSelector(zeile('Angabe'))
@@ -652,6 +652,10 @@ const parts = {
     await pg.click('.brain-act:has-text("Datei")')
     assert((await pg.textContent('.modal')).includes('Ist das für Labor?'))
     await shot('hinzu-fach')
+    const farbe = () => pg.evaluate(() => { const s = app.workspace.getLeavesOfType('brain-room')[0].view.sky.scene; return s.pts.find((p) => p.kind === 'hub' && p.name === 'Physik').f })
+    const kachel = () => pg.evaluate(() => document.querySelector('.modal [data-subject="Physik"]').style.getPropertyValue('--h'))
+    const vorher = [await farbe(), await kachel()]
+    assert.equal(+vorher[1], Math.round((vorher[0] * 137.5 + 190) % 360))
     const eng = await pg.evaluate(async () => { const b = document.querySelector('.modal .tile:not(.sure) b'), t = b.textContent; b.textContent = 'Geschichte'; const over = b.scrollWidth - b.clientWidth; b.textContent = t; return over })
     assert(eng <= 0, `„Geschichte" ist um ${eng} Punkte zu breit`)
     await pg.click('.modal button:has-text("Ja, für Labor")')
@@ -659,10 +663,19 @@ const parts = {
     await pg.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Labor/Angabe.pdf')
     assert.equal((await doc('Labor/2026-12-02 Labor Foto.mitschrift')).pages[0].h, 1333)
     // Writing in the lesson starts a note of its own, not the photo.
-    await pause(900) // the PDF comes to the front only once it is loaded
+    // The PDF comes to the front only once it is loaded.
+    await pg.waitForFunction(() => app.workspace.getLeavesOfType('pdf')[0]?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount === 1)
+    await pause(900)
     await cmd('mitschreiben')
     await pg.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Labor/2026-12-02 Labor.mitschrift')
     ok('während der Stunde fragt Hinzufügen nach dem aktuellen Fach')
+    await pg.evaluate(async () => { await app.vault.createFolder('Alles'); await app.vault.create('Alles/x.md', 'x'); await app.vault.create('Lose.md', 'x') })
+    await cmd('raum-zentrale')
+    await pause(400)
+    await cmd('hinzufuegen')
+    assert.deepEqual([await farbe(), await kachel()], vorher)
+    await pg.keyboard.press('Escape')
+    ok('ein Fach hat überall dieselbe Farbe, auch wenn neue Ordner dazukommen')
 
     await cmd('hinzufuegen')
     await pg.click('.modal .brain-pick [data-subject="Physik"]')

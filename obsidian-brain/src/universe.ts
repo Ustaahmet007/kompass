@@ -1,5 +1,5 @@
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
-import { links, noSwipe, notesOf, topFolder } from './data'
+import { links, noSwipe, notesOf, foldersOf, topFolder } from './data'
 import type BrainPlugin from './main'
 import { FACE, FIT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
 
@@ -45,7 +45,7 @@ export class Scene {
     const oldDust = this.pts.filter((p) => p.kind === 'dust')
     const by = new Map<string, TFile[]>()
     for (const f of files) by.set(topFolder(f), [...(by.get(topFolder(f)) ?? []), f])
-    this.folders = [...by.keys()].sort((a, b) => a.localeCompare(b))
+    this.folders = foldersOf(files)
     if (!this.folders.length) this.folders = ['Noch leer']
     const F = this.folders.length
     const age = new Map([...files].sort((a, b) => a.stat.ctime - b.stat.ctime).map((f, i, all) => [f.path, all.length < 2 ? 0.5 : i / (all.length - 1)]))
