@@ -164,6 +164,7 @@
   .brain-ink-page { position: relative; margin: 0 auto 14px; background: #fdfdfb; border-radius: 4px; overflow: hidden; cursor: crosshair; }
   .brain-ink-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; pointer-events: none; }
   .brain-ink-page canvas.marker { opacity: 0.38; }
+  .brain-ink-rub { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border: 2px solid #1f6feb; background: rgba(31, 111, 235, 0.12); border-radius: 50%; pointer-events: none; }
   .brain-ink-nr { position: absolute; right: 10px; bottom: 6px; font-size: 11px; color: #8494a3; z-index: 1; pointer-events: none; }
 
   /* ---------- sidebar ---------- */

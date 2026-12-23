@@ -225,6 +225,31 @@ const parts = {
     assert.equal(await stored(), 6)
     assert((await seen(365)) && (await seen(405)) && (await seen(205)))
     ok('ein Strich ohne gemeldetes Ende bleibt auch')
+
+    // The eraser, chosen by a tap that slips and so never becomes a click.
+    const tool = () => pg.evaluate(() => app.workspace.getLeavesOfType('brain-ink')[0].view.tool)
+    const slip = (t) => pg.evaluate((t) => document.querySelector(`.brain-ink-bar [aria-label="${t}"]`).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 80, pointerType: 'pen', bubbles: true })), t)
+    const raw = (list) => pg.evaluate((list) => { const el = document.querySelector('.brain-ink-page'), r = el.getBoundingClientRect(); for (const [type, x, y] of list) el.dispatchEvent(new PointerEvent(type, { pointerId: 81, pointerType: 'pen', pressure: 0.5, buttons: 1, clientX: r.x + x, clientY: r.y + y, bubbles: true, cancelable: true })) }, list)
+    for (const [i, before] of ['Stift', 'Textmarker'].entries()) {
+      await slip(before)
+      // The end of this stroke is never reported, and the pencil goes on without a new beginning.
+      await raw([['pointerdown', 150, 445 + i * 40], ['pointermove', 300, 445 + i * 40]])
+      await slip('Radierer')
+      assert.equal(await tool(), 'eraser')
+      const n = await stored()
+      await raw([['pointermove', 150, 600], ['pointermove', 300, 600], ['pointerup', 300, 600]])
+      assert.equal(await stored(), n, 'der Radierer hat geschrieben')
+    }
+    assert.equal(await stored(), 8)
+    // Two far apart points, as in a quick swipe: everything in between goes, on the page and in memory.
+    await raw([['pointerdown', 220, 190], ['pointermove', 220, 500]])
+    assert(await pg.locator('.brain-ink-rub').isVisible())
+    await raw([['pointerup', 220, 500]])
+    await pause(200)
+    assert.equal(await stored(), 0)
+    for (const y of ys) assert(!(await seen(y)), `Strich bei ${y} ist noch zu sehen`)
+    assert.equal(await pg.locator('.brain-ink-rub').count(), 0)
+    ok('der Radierer radiert immer, nach Stift und Textmarker')
   },
 
   async sortieren({ pg, ok, shot, cmd, pause }) {

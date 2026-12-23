@@ -98,6 +98,9 @@ const hits = (s: Stroke, x: number, y: number, r: number) => {
   return false
 }
 
+/** How far around its tip the eraser reaches, in page units. */
+const RUB = 14
+
 interface Step { undo: () => void; redo: () => void }
 
 export class InkView extends TextFileView {
@@ -126,6 +129,8 @@ export class InkView extends TextFileView {
   private writing: { page: Page; s: Stroke } | null = null
   /** Set while a stroke is being written; ends it without keeping it. */
   private abort: (() => void) | null = null
+  /** Set while anything is written or erased; ends it and keeps it. */
+  private finish: (() => void) | null = null
   /** Two or more fingers are down: they scroll and zoom, none of them writes. */
   private multi = false
   /** Whether it is clear by now that the pencil writes and the finger scrolls. */
@@ -207,6 +212,7 @@ export class InkView extends TextFileView {
     this.free(this.sheet)
     this.sheet.empty()
     this.abort = null
+    this.finish = null
     this.writing = null
     this.mine.clear()
   }
@@ -381,6 +387,9 @@ export class InkView extends TextFileView {
     let erased = false
     let frame = 0
     let rect: DOMRect
+    let from: number[] | null = null
+    const ring = createDiv('brain-ink-rub')
+    ring.style.width = `${(RUB * 2 * 100) / W}%`
     const over = live.getContext('2d')!
     const base = () => { const c = el.querySelector<HTMLCanvasElement>('canvas.base'); return c?.width ? c : null }
 
@@ -388,7 +397,16 @@ export class InkView extends TextFileView {
     const pos = (e: PointerEvent) => [((e.clientX - rect.left) / rect.width) * W, ((e.clientY - rect.top) / rect.height) * page.h]
     const erase = (e: PointerEvent) => {
       const [x, y] = pos(e)
-      const next = page.s.filter((s) => !hits(s, x, y, 9))
+      // The ring shows where the eraser is, and that it is the eraser.
+      if (ring.parentElement !== el) el.append(ring)
+      ring.style.left = `${(x / W) * 100}%`
+      ring.style.top = `${(y / page.h) * 100}%`
+      // A quick swipe reports few points, so the way between them counts too.
+      const [fx, fy] = from ?? [x, y]
+      const n = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy) / RUB))
+      const way = Array.from({ length: n }, (_, i) => [x + ((fx - x) * i) / n, y + ((fy - y) * i) / n])
+      from = [x, y]
+      const next = page.s.filter((s) => !way.some(([a, b]) => hits(s, a, b, RUB)))
       if (next.length === page.s.length) return
       page.s = next
       erased = true
@@ -411,7 +429,9 @@ export class InkView extends TextFileView {
     const end = (keep: boolean) => {
       if (id < 0) return
       id = -1
-      this.abort = null
+      this.abort = this.finish = null
+      from = null
+      ring.remove()
       this.writing = null
       if (stroke && keep && stroke.p.length) page.s = [...before, stroke]
       if (page.s !== before) {
@@ -443,6 +463,7 @@ export class InkView extends TextFileView {
       e.preventDefault()
       id = e.pointerId
       if (e.pointerType === 'touch') this.abort = () => end(erased)
+      this.finish = () => end(true)
       try { el.setPointerCapture(id) } catch { /* pointer already gone */ }
       rect = el.getBoundingClientRect()
       before = page.s
@@ -561,11 +582,18 @@ export class InkView extends TextFileView {
       setIcon(el, icon)
       el.disabled = off
       el.onclick = fn
+      return el
     }
-    const pick = (t: typeof this.tool) => () => { this.tool = t; this.renderBar() }
-    btn('pencil', 'Stift', this.tool === 'pen', pick('pen'))
-    btn('highlighter', 'Textmarker', this.tool === 'marker', pick('marker'))
-    btn('eraser', 'Radierer', this.tool === 'eraser', pick('eraser'))
+    const pick = (t: typeof this.tool) => () => {
+      this.finish?.() // the iPad may not have reported that the last stroke ended
+      if (this.tool === t) return
+      this.tool = t
+      this.renderBar()
+    }
+    // Tools react to the first touch: a pencil that slips a little is no click for the iPad.
+    btn('pencil', 'Stift', this.tool === 'pen', pick('pen')).onpointerdown = pick('pen')
+    btn('highlighter', 'Textmarker', this.tool === 'marker', pick('marker')).onpointerdown = pick('marker')
+    btn('eraser', 'Radierer', this.tool === 'eraser', pick('eraser')).onpointerdown = pick('eraser')
     b.createDiv('brain-sep')
     if (this.tool !== 'eraser') {
       const marker = this.tool === 'marker'
