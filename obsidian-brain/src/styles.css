@@ -240,6 +240,11 @@
   .brain-days .item.done b { text-decoration: line-through; }
   .brain-days .item.moving { z-index: 5; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6); background: hsl(var(--h) 70% 42%); pointer-events: none; }
 
+  .brain-days .plus { margin-top: auto; min-height: 40px; padding: 0; display: grid; place-items: center; border: 1px dashed var(--b-line); border-radius: 10px; background: none; color: var(--b-cyan); }
+  .brain-plus { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .brain-plus span { display: inline-flex; }
+  .brain-plus svg { width: 16px; height: 16px; }
+
   .brain-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .brain-stats b { font-size: 26px; color: #fff; }
   .brain-yearbox { overflow-x: auto; margin-bottom: 10px; }
@@ -269,7 +274,7 @@
   .bookfoot .brain-dim { flex: none; min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
   .brain-stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
   .brain-stage .wait { position: absolute; }
-  .brain-book { position: relative; perspective: 2600px; -webkit-perspective: 2600px; --lift: 0; }
+  .brain-book { position: relative; }
   .brain-book .side { isolation: isolate; position: absolute; top: 0; bottom: 0; width: 100%; right: 0; background: #fffefb; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); }
   .brain-book:not(.two) .side.left { display: none; }
   .brain-book.two .side { width: 50%; }
@@ -280,19 +285,9 @@
   .brain-book .side::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0.26), transparent 9%); }
   .brain-book .side.left::after { background: linear-gradient(270deg, rgba(0, 0, 0, 0.26), transparent 9%); }
   .brain-book .side.blank::after { display: none; }
-  .brain-book .side::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.1) 55%, transparent); opacity: calc(var(--lift) * 0.7); }
-  .brain-book .side.left::before { background: linear-gradient(270deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.1) 55%, transparent); }
-  .brain-book .side.blank::before { display: none; }
-  .brain-book .leaf { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; pointer-events: none; }
-  .brain-book.two .leaf { left: 50%; width: 50%; }
-  .brain-book .strip { position: absolute; top: 0; height: 100%; transform-origin: 0 50%; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
-  .brain-book .face { position: absolute; top: 0; bottom: 0; left: 0; right: -1px; overflow: hidden; background: #fffefb; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-  .brain-book .face.back { left: -1px; right: 0; transform: rotateY(180deg); }
-  .brain-book .shade { position: absolute; inset: 0; }
-  .brain-stage[data-paper="sepia"] .side:not(.blank), .brain-stage[data-paper="sepia"] .face { background: #f3e4c6; }
-  .brain-stage[data-paper="sepia"] canvas { mix-blend-mode: multiply; }
-  .brain-stage[data-paper="nacht"] .side:not(.blank), .brain-stage[data-paper="nacht"] .face { background: #15171c; }
-  .brain-stage[data-paper="nacht"] canvas { filter: invert(0.88) hue-rotate(180deg); }
+  .brain-book canvas.leaf { position: absolute; pointer-events: none; }
+  .brain-stage[data-paper="sepia"] .side:not(.blank) { background: #f3e4c6; }
+  .brain-stage[data-paper="nacht"] .side:not(.blank) { background: #17181c; }
 
   /* ---------- universe ---------- */
   &.brain-universe { position: relative; overflow: hidden; padding: 0; color: #e8f0f5; background: radial-gradient(circle at 50% 50%, #0b1322, #04060b 70%); }

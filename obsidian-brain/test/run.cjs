@@ -1035,6 +1035,13 @@ const parts = {
     await pg.click('[aria-label="Woche danach"]')
     await pg.waitForSelector('.col[data-day="2027-01-18"] .item')
     assert((await text('2027-01-20')).includes('Physik Test'))
+    // A task straight onto a day, and one with its own date
+    const plus = async (sel, line) => { await pg.click(sel); await pg.fill('.modal input[type="text"], .modal input:not([type])', line); await pause(200); await pg.click('.modal button:has-text("Eintragen")'); await pause(600) }
+    await plus('.col[data-day="2027-01-21"] .plus', 'Rucksack flicken')
+    assert((await text('2027-01-21')).includes('Rucksack flicken'), await text('2027-01-21'))
+    assert((await pg.evaluate(() => app.vault.adapter.read('Aufgaben.md'))).includes('Rucksack flicken 📅 2027-01-21'))
+    await plus('.brain-plus', 'Brief schreiben bis 29.1.')
+    assert((await pg.evaluate(() => app.vault.adapter.read('Aufgaben.md'))).includes('Brief schreiben 📅 2027-01-29'))
     ok('die Woche plant um Schule und Hausübungen herum, Verschobenes bleibt')
 
     // Levels, holidays, year
@@ -1079,6 +1086,17 @@ const parts = {
     assert(await pg.locator('.brain-book.two').count())
     await pg.mouse.click(x(0.9), y)
     await pg.waitForSelector('.brain-book .leaf')
+    await da('2–3 / 24')
+    // The lower corner under the finger: it folds into a triangle that follows
+    const book = await pg.locator('.brain-book').boundingBox(), ink = (fx, fy) => pg.evaluate(([fx, fy]) => { const c = document.querySelector('.brain-book .leaf'), b = document.querySelector('.brain-book').getBoundingClientRect(), r = c.getBoundingClientRect(), k = c.width / r.width; return c.getContext('2d').getImageData((b.left + b.width * fx - r.left) * k, (b.top + b.height * fy - r.top) * k, 1, 1).data[3] }, [fx, fy])
+    const ex = book.x + book.width * 0.985, ey = book.y + book.height * 0.97
+    await touch('touchStart', [[ex, ey]])
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', [[ex - i * 0.03 * book.width, ey - i * 0.02 * book.height]]); await pause(25) }
+    await pause(400)
+    await shot('ecke')
+    assert(await ink(0.97, 0.05) > 250 && await ink(0.985, 0.985) < 140 && await ink(0.8, 0.85) > 250, 'only the corner is lifted')
+    for (let i = 8; i >= 0; i--) { await touch('touchMove', [[ex - i * 0.03 * book.width, ey]]); await pause(20) }
+    await touch('touchEnd', [])
     await da('2–3 / 24')
     // Under the finger, and let go too early
     await touch('touchStart', [[x(0.85), y]])

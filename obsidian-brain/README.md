@@ -59,13 +59,14 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 - **Heute:** Gruppen wie „Morgen" bestehen aus einzelnen Schritten zum Abhaken. Dazu kommen Wasser und das, was heute dran ist. Unter **Anpassen** änderst du alles.
 - **Stufen:** Es fängt klein an. Nach 7 guten Tagen von 10 fragt Brain, ob mehr dazukommen soll, und nach einer schlechten Woche, ob weniger besser ist. Ein guter Tag heißt 70 %.
+- **Aufgabe:** Mit **+ Aufgabe** trägst du etwas ein, in der Woche auch direkt bei einem Tag.
 - **Kopf leeren:** ein Gedanke pro Zeile, Brain macht daraus Hausübungen, Tests und Aufgaben.
 - **Woche:** Brain verteilt die Freizeit um Schule, Hausübungen und Lernpläne herum und plant bei jeder Änderung neu. Was du selbst verschiebst, bleibt dort.
 - **Jahr:** ein Kästchen pro Tag, je heller, desto mehr geschafft.
 
 ## Lesen
 
-Bücher sind PDFs im Ordner `Bücher`. Du blätterst mit dem Finger, Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch.
+Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch.
 
 ## Zentrale: sag, was du brauchst
 

@@ -66,9 +66,58 @@ function remember(plugin: BrainPlugin, f: TFile, pages: number, cover: string) {
   return books[f.path]
 }
 
-/** Strips a page is made of while it turns. Their small angles add up to a bent sheet of paper. */
-const STRIPS = 18
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+/** Prints a page onto the chosen paper. At night light and dark change places, and colours stay what they are. */
+function onPaper(c: HTMLCanvasElement, paper: Paper) {
+  const g = c.getContext('2d')!, blend = (mode: GlobalCompositeOperation, fill: string) => { g.globalCompositeOperation = mode; g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height) }
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  if (paper === 'sepia') blend('multiply', '#f3e4c6')
+  if (paper === 'nacht') {
+    const other = createEl('canvas')
+    other.width = c.width
+    other.height = c.height
+    const o = other.getContext('2d')!
+    o.drawImage(c, 0, 0)
+    o.globalCompositeOperation = 'difference'
+    o.fillStyle = '#fff'
+    o.fillRect(0, 0, c.width, c.height)
+    g.globalCompositeOperation = 'luminosity'
+    g.drawImage(other, 0, 0)
+    blend('multiply', '#d6d1c6')
+    blend('lighten', '#17181c')
+  }
+  g.globalCompositeOperation = 'source-over'
+  return c
+}
+
+interface Pt { x: number; y: number }
+/** A sheet in the air. Its corner `c` is held at `p`, and the paper folds in the middle between the two. */
+interface Leaf {
+  el: HTMLCanvasElement; ctx: CanvasRenderingContext2D; k: number; mx: number; my: number
+  /** -1 when it lies on the left and is turned back. Then everything is drawn as in a mirror. */
+  side: 1 | -1
+  face: HTMLCanvasElement | null; rev: HTMLCanvasElement | null
+  c: Pt; p: Pt; start: Pt; end: Pt; lift: number
+  low: number; high: number; dir: number
+}
+/** The part of a shape on one side of a line through `m`, towards `n`. */
+function cut(shape: Pt[], m: Pt, n: Pt): Pt[] {
+  const out: Pt[] = [], d = (q: Pt) => (q.x - m.x) * n.x + (q.y - m.y) * n.y
+  shape.forEach((a, i) => {
+    const b = shape[(i + 1) % shape.length], da = d(a), db = d(b)
+    if (da >= 0) out.push(a)
+    if (da * db < 0) { const t = da / (da - db); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }) }
+  })
+  return out
+}
+/** Paper doesn't stretch: the held corner can't get further from the spine than it was. */
+export function reach(p: Pt, c: Pt, h: number): Pt {
+  let q = p
+  for (let i = 0; i < 6; i++) for (const y of [0, h]) {
+    const r = Math.hypot(c.x, c.y - y), d = Math.hypot(q.x, q.y - y)
+    if (d > r) q = { x: (q.x * r) / d, y: y + ((q.y - y) * r) / d }
+  }
+  return q
+}
 
 export class Reader {
   private doc: any
@@ -83,8 +132,11 @@ export class Reader {
   private w = 0
   private h = 0
   private ratio = 0.7
-  /** A sheet that is in the air: `at` runs from 0, lying on the right, to 1, lying on the left. */
-  private leaf: { el: HTMLElement; strips: HTMLElement[]; shades: HTMLElement[]; at: number; from: number; to: number } | null = null
+  private leaf: Leaf | null = null
+  /** Set while a sheet falls: the next touch lets it land at once, and what was tapped follows. */
+  private falling = false
+  private hurry = false
+  private next = 0
   private busy = false
   private closed = false
   private raf = 0
@@ -103,7 +155,7 @@ export class Reader {
     tool('message-square-plus', 'Gedanke notieren', () => new ThoughtModal(plugin, file, this.page).open())
     const paper = tool(PAPERS[s.paper][1], 'Papier', (e) => {
       const m = new Menu()
-      for (const p of Object.keys(PAPERS) as Paper[]) m.addItem((i) => i.setTitle(PAPERS[p][0]).setIcon(PAPERS[p][1]).setChecked(p === s.paper).onClick(() => { s.paper = p; this.stage.dataset.paper = p; setIcon(paper, PAPERS[p][1]); void plugin.saveSettings() }))
+      for (const p of Object.keys(PAPERS) as Paper[]) m.addItem((i) => i.setTitle(PAPERS[p][0]).setIcon(PAPERS[p][1]).setChecked(p === s.paper).onClick(() => { s.paper = p; this.stage.dataset.paper = p; setIcon(paper, PAPERS[p][1]); this.cache.clear(); void this.settle(); void plugin.saveSettings() }))
       m.showAtMouseEvent(e)
     })
     this.stage = noSwipe(host.createDiv('brain-stage'))
@@ -166,7 +218,7 @@ export class Reader {
     let c = this.cache.get(n)
     if (!c) {
       const k = Math.min(2, window.devicePixelRatio || 1)
-      c = pdfPage(this.doc, n, this.w * k, this.h * k)
+      c = pdfPage(this.doc, n, this.w * k, this.h * k).then((p) => onPaper(p, this.plugin.settings.reading.paper))
       c.catch(() => this.cache.delete(n))
       this.cache.set(n, c)
     }
@@ -217,121 +269,179 @@ export class Reader {
   }
 
   // ---------- turning ----------
-  private drop() { cancelAnimationFrame(this.raf); this.leaf?.el.remove(); this.leaf = null; this.busy = false }
-  /** Lifts a sheet. Going back is the same sheet the other way round. */
-  private async lift(dir: number) {
-    const a = this.first(), b = a + dir * this.step, low = Math.min(a, b), high = Math.max(a, b)
-    const front = await this.render(this.two ? low + 1 : low).catch(() => null), under = this.two ? high : 0
-    const back = this.two ? await this.render(under).catch(() => null) : null
-    const el = createDiv('leaf'), strips: HTMLElement[] = [], shades: HTMLElement[] = [], sw = this.w / STRIPS
-    let host = el
-    for (let i = 0; i < STRIPS; i++) {
-      const s = host.createDiv('strip')
-      s.style.width = `${sw}px`
-      s.style.left = i ? `${sw}px` : '0'
-      for (const [face, c] of [['front', front], ['back', back]] as const) {
-        const f = s.createDiv(`face ${face}`)
-        if (c) {
-          const cut = f.createEl('canvas'), k = c.width / this.w, x = face === 'front' ? i * sw : this.w - (i + 1) * sw
-          cut.width = Math.ceil((sw + 1) * k)
-          cut.height = c.height
-          cut.getContext('2d')!.drawImage(c, face === 'front' ? x * k : (x - 1) * k, 0, cut.width, c.height, 0, 0, cut.width, c.height)
-        }
-        shades.push(f.createDiv('shade'))
-      }
-      strips.push(s)
-      host = s
-    }
+  private drop() { cancelAnimationFrame(this.raf); this.leaf?.el.remove(); this.leaf = null; this.busy = this.falling = this.hurry = false }
+  /** Lifts a sheet where it is touched. `y` runs from 0 at the top to 1 at the bottom, near a corner it takes the corner. */
+  private async raise(dir: number, y: number) {
+    const a = this.first(), b = a + dir * this.step, low = Math.min(a, b), high = Math.max(a, b), { w, h, two } = this
+    const front = await this.render(two ? low + 1 : low).catch(() => null), back = two ? await this.render(high).catch(() => null) : null
     // What lies below: the page the sheet uncovers, and the one it will cover.
-    if (this.two) await Promise.all([this.side(0, low), this.side(1, high + 1)])
+    if (two) await Promise.all([this.side(0, low), this.side(1, high + 1)])
     else await this.side(1, high)
     if (this.closed) return false
-    this.leaf = { el, strips, shades, at: dir > 0 ? 0 : 1, from: a, to: b }
-    this.pose(this.leaf.at)
+    const side = two && dir < 0 ? -1 : 1, corner = y < 0.36 ? 0 : y > 0.64 ? 1 : y, c = { x: w, y: corner * h }, far = { x: -w, y: c.y }
+    const el = createEl('canvas', 'leaf'), k = Math.min(2, window.devicePixelRatio || 1)
+    // Folded paper sticks out over the book, so there is room around it.
+    const mx = Math.round((this.stage.clientWidth - this.book.clientWidth) / 2) + 14, my = Math.round((this.stage.clientHeight - h) / 2) + 44
+    const W = this.book.clientWidth + 2 * mx, H = h + 2 * my
+    el.width = W * k
+    el.height = H * k
+    Object.assign(el.style, { left: `${-mx}px`, top: `${-my}px`, width: `${W}px`, height: `${H}px` })
+    const start = !two && dir < 0 ? far : c
+    this.leaf = {
+      el, ctx: el.getContext('2d')!, k, mx, my, side, face: side > 0 ? front : back, rev: side > 0 ? back : front,
+      c, p: { ...start }, start, end: start === c ? far : c, lift: corner === 0 ? 0.17 : corner === 1 ? -0.17 : 0, low, high, dir,
+    }
+    this.draw()
     this.book.append(el)
     return true
   }
-  private pose(at: number) {
+  private draw() {
     const l = this.leaf
     if (!l) return
-    l.at = at
-    // The outer edge goes ahead and the paper follows in a bow.
-    const up = Math.sin(Math.PI * at), bow = 62 * up
-    let sum = 0
-    l.strips.forEach((s, i) => {
-      const deg = i ? -bow / (STRIPS - 1) : -180 * at + bow / 2
-      sum += deg
-      s.style.transform = `rotateY(${deg}deg)`
-      // Each strip shades towards the next one, so that no edges show.
-      const dark = (d: number) => `rgba(20, 16, 10, ${(0.26 * Math.abs(Math.sin((d * Math.PI) / 180))).toFixed(3)})`, a = dark(sum), b = dark(sum - bow / (STRIPS - 1))
-      l.shades[i * 2].style.background = `linear-gradient(90deg, ${a}, ${b})`
-      l.shades[i * 2 + 1].style.background = `linear-gradient(270deg, ${a}, ${b})`
-    })
-    this.book.style.setProperty('--lift', up.toFixed(3))
-    if (!this.two) l.el.style.opacity = String(at < 0.6 ? 1 : 1 - (at - 0.6) / 0.4)
+    const { ctx, side, c, k } = l, { w, h, two } = this
+    const at = Math.min(1, Math.max(0, (w - l.p.x) / (2 * w)))
+    // A corner always comes up a little, which folds it into a triangle.
+    const p = reach({ x: l.p.x, y: l.p.y + l.lift * h * Math.sin(Math.PI * at) }, c, h)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, l.el.width, l.el.height)
+    ctx.setTransform(k * side, 0, 0, k, (l.mx + (two ? w : 0)) * k, l.my * k)
+    const page = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }], len = Math.hypot(c.x - p.x, c.y - p.y)
+    const paper = { hell: '#fffefb', sepia: '#f3e4c6', nacht: '#17181c' }[this.plugin.settings.reading.paper]
+    const path = (q: Pt[]) => { ctx.beginPath(); q.forEach((x, i) => (i ? ctx.lineTo(x.x, x.y) : ctx.moveTo(x.x, x.y))); ctx.closePath() }
+    const print = (img: HTMLCanvasElement | null, flip: boolean) => {
+      ctx.fillStyle = paper
+      ctx.fillRect(0, 0, w, h)
+      if (img) { ctx.save(); if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1) } ctx.drawImage(img, 0, 0, w, h); ctx.restore() }
+      const g = ctx.createLinearGradient(0, 0, w * 0.09, 0)
+      g.addColorStop(0, 'rgba(0,0,0,0.26)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, w * 0.09, h)
+    }
+    if (len < 0.5) return void print(l.face, side < 0)
+    const m = { x: (c.x + p.x) / 2, y: (c.y + p.y) / 2 }, n = { x: (c.x - p.x) / len, y: (c.y - p.y) / len }
+    /** Shade across the fold, from `a` to `b` units away from it towards the corner. */
+    const shade = (a: number, b: number, stops: [number, string][]) => {
+      const g = ctx.createLinearGradient(m.x + n.x * a, m.y + n.y * a, m.x + n.x * b, m.y + n.y * b)
+      for (const [t, col] of stops) g.addColorStop(t, col)
+      ctx.fillStyle = g
+      ctx.fillRect(-w - 40, -h, 2 * w + 80, 3 * h)
+    }
+    const flat = cut(page, m, { x: -n.x, y: -n.y }), over = cut(page, m, n), soft = Math.min(1, len / 60)
+    const mirror = (q: Pt) => { const d = 2 * ((q.x - m.x) * n.x + (q.y - m.y) * n.y); return { x: q.x - d * n.x, y: q.y - d * n.y } }, flap = over.map(mirror)
+    // The page below lies in the shadow of the fold.
+    if (over.length > 2) {
+      ctx.save()
+      path(over)
+      ctx.clip()
+      shade(0, Math.min(w * 0.35, len * 0.6 + 14), [[0, `rgba(0,0,0,${0.42 * soft})`], [0.35, `rgba(0,0,0,${0.15 * soft})`], [1, 'rgba(0,0,0,0)']])
+      ctx.restore()
+    }
+    if (flat.length > 2) {
+      ctx.save()
+      path(flat)
+      ctx.clip()
+      print(l.face, side < 0)
+      ctx.restore()
+    }
+    if (flap.length > 2) {
+      ctx.save()
+      // On its way out a single page fades away.
+      if (!two && at > 0.7) ctx.globalAlpha = Math.max(0, 1 - (at - 0.7) / 0.3)
+      ctx.lineJoin = 'round'
+      path(flap)
+      for (const [wide, dark] of [[34, 0.035], [22, 0.05], [12, 0.07], [5, 0.09]]) { ctx.lineWidth = wide * soft; ctx.strokeStyle = `rgba(0,0,0,${dark})`; ctx.stroke() }
+      ctx.clip()
+      ctx.save()
+      ctx.transform(1 - 2 * n.x * n.x, -2 * n.x * n.y, -2 * n.x * n.y, 1 - 2 * n.y * n.y, 2 * (m.x * n.x + m.y * n.y) * n.x, 2 * (m.x * n.x + m.y * n.y) * n.y)
+      print(l.rev, side > 0)
+      // Print shines through a page that has nothing on its back.
+      if (!two && l.face) { ctx.globalAlpha *= 0.09; ctx.drawImage(l.face, 0, 0, w, h) }
+      ctx.restore()
+      // Round at the fold: dark at the edge, a gleam, and flat again.
+      const bend = Math.min(w * 0.3, len * 0.42)
+      shade(0, -bend, [[0, `rgba(0,0,0,${0.34 * soft})`], [0.16, 'rgba(0,0,0,0.1)'], [0.34, 'rgba(255,255,255,0.22)'], [0.62, 'rgba(0,0,0,0.07)'], [1, 'rgba(0,0,0,0)']])
+      ctx.restore()
+    }
   }
-  /** Lets the sheet fall to one side. */
-  private fall(to: 0 | 1, ms: number) {
-    const from = this.leaf!.at, t0 = performance.now()
-    return new Promise<void>((done) => {
+  /** Lets the sheet fall to where it was going, or back. */
+  private async land(done: boolean, ms: number, held: boolean) {
+    const l = this.leaf!, from = { ...l.p }, to = done ? l.end : l.start, t0 = performance.now()
+    cancelAnimationFrame(this.raf)
+    this.falling = true
+    await new Promise<void>((over) => {
       const go = (t: number) => {
-        if (this.closed || !this.leaf) return done()
-        const x = Math.min(1, Math.max(0, (t - t0) / ms))
-        this.pose(from + (to - from) * (from === 0 || from === 1 ? ease(x) : 1 - (1 - x) ** 2))
-        if (x < 1) this.raf = requestAnimationFrame(go); else done()
+        if (this.closed || this.leaf !== l) return over()
+        const x = this.hurry ? 1 : Math.min(1, Math.max(0, (t - t0) / ms)), e = held ? 1 - (1 - x) ** 3 : 0.5 - Math.cos(Math.PI * x) / 2
+        l.p = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }
+        this.draw()
+        if (x < 1) this.raf = requestAnimationFrame(go); else over()
       }
       this.raf = requestAnimationFrame(go)
     })
-  }
-  private async land(to: 0 | 1, ms: number) {
-    const l = this.leaf!, [low, high] = [Math.min(l.from, l.to), Math.max(l.from, l.to)]
-    await this.fall(to, ms)
     if (this.closed || this.leaf !== l) return
-    this.page = Math.max(1, to ? high : low)
+    this.page = Math.max(1, done === l.dir > 0 ? l.high : l.low)
     await this.settle()
     if (this.leaf === l) this.drop()
+    const next = this.next
+    this.next = 0
+    if (next) void this.turn(next)
   }
-  async turn(dir: number) {
-    if (this.busy || !this.can(dir)) return
+  async turn(dir: number, y = 1) {
+    // Impatient taps are not lost: the sheet in the air lands, and the next one follows.
+    if (this.busy) { if (this.falling) { this.hurry = true; this.next = dir } return }
+    if (!this.can(dir)) return
     this.busy = true
     this.touched = Date.now()
-    if (await this.lift(dir)) await this.land(dir > 0 ? 1 : 0, 720)
-    this.busy = false
+    if (await this.raise(dir, y)) await this.land(true, 680, false)
+    else this.busy = false
   }
   private gestures() {
-    let g: { x: number; y: number; t: number; id: number; dir: number; now: number; ready: boolean; up: boolean } | null = null
+    let g: { x: number; y: number; t: number; id: number; dir: number; now: Pt; ready: boolean; up: boolean } | null = null
     const s = this.stage
-    const place = () => {
-      if (!g || !this.leaf) return
-      const wide = this.w * (this.two ? 2 : 1.1), moved = Math.min(1, Math.max(0, ((g.x - g.now) * g.dir) / wide))
-      this.pose(g.dir > 0 ? moved : 1 - moved)
+    /** The paper follows the finger with a tiny delay, which takes out every jerk. */
+    const follow = () => {
+      const l = this.leaf
+      if (!g || !l || !g.ready || g.up) return
+      const pull = this.two ? 1 : 1.7, x = l.start.x + (g.now.x - g.x) * l.side * pull, y = l.start.y + (g.now.y - g.y)
+      const dx = Math.min(this.w, Math.max(-this.w, x)) - l.p.x, dy = y - l.p.y
+      if (Math.abs(dx) + Math.abs(dy) > 0.3) { l.p = { x: l.p.x + dx * 0.42, y: l.p.y + dy * 0.42 }; this.draw() }
+      this.raf = requestAnimationFrame(follow)
     }
     const finish = () => {
-      const d = g!, moved = (d.x - d.now) * d.dir, fast = moved / Math.max(1, performance.now() - d.t) > 0.35
+      const d = g!, l = this.leaf!, moved = (d.x - d.now.x) * d.dir, fast = moved / Math.max(1, performance.now() - d.t) > 0.35
       g = null
-      const go = moved > this.w * 0.45 || (fast && moved > 25), to = (go ? d.dir > 0 : d.dir < 0) ? 1 : 0
-      void this.land(to, 160 + 380 * Math.abs(to - this.leaf!.at)).finally(() => { this.busy = false })
+      const left = Math.abs(l.end.x - l.p.x) / (2 * this.w), go = 1 - left > 0.3 || (fast && moved > 25)
+      void this.land(go, 200 + 420 * (go ? left : 1 - left), true)
     }
-    s.onpointerdown = (e) => { if (!g && !this.busy) { g = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, dir: 0, now: e.clientX, ready: false, up: false }; s.setPointerCapture(e.pointerId) } }
+    s.onpointerdown = (e) => {
+      if (g) return
+      if (this.falling) this.hurry = true
+      g = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, dir: 0, now: { x: e.clientX, y: e.clientY }, ready: false, up: false }
+      s.setPointerCapture(e.pointerId)
+    }
     s.onpointermove = (e) => {
       if (!g || e.pointerId !== g.id || g.up) return
-      g.now = e.clientX
-      if (!g.dir) {
-        const dx = g.x - e.clientX
-        if (Math.abs(dx) < 10 || !this.can(Math.sign(dx))) return
-        g.dir = Math.sign(dx)
-        this.busy = true
-        this.touched = Date.now()
-        void this.lift(g.dir).then((ok) => { if (!ok || !g) { this.busy = false; return } g.ready = true; place(); if (g.up) finish() })
-      }
-      if (g.ready) place()
+      g.now = { x: e.clientX, y: e.clientY }
+      if (g.dir || this.busy) return
+      const dx = g.x - e.clientX
+      if (Math.abs(dx) < 7 || !this.can(Math.sign(dx))) return
+      g.dir = Math.sign(dx)
+      this.busy = true
+      this.touched = Date.now()
+      const b = this.book.getBoundingClientRect()
+      void this.raise(g.dir, (g.y - b.top) / b.height).then((ok) => {
+        if (!ok || !g) { this.drop(); return }
+        g.ready = true
+        if (g.up) finish(); else follow()
+      })
     }
     s.onpointerup = s.onpointercancel = (e) => {
       if (!g || e.pointerId !== g.id) return
       if (g.dir) { g.up = true; if (g.ready) finish(); return }
       const still = Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10, b = s.getBoundingClientRect(), at = (e.clientX - b.left) / b.width
       g = null
-      if (still && e.type === 'pointerup' && (at > 0.6 || at < 0.4)) void this.turn(at > 0.6 ? 1 : -1)
+      if (still && e.type === 'pointerup' && (at > 0.6 || at < 0.4)) void this.turn(at > 0.6 ? 1 : -1, e.clientY < b.top + b.height * 0.36 ? 0 : 1)
     }
     const key = (e: KeyboardEvent) => { if (s.isShown() && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { if (e.key === 'ArrowRight') void this.turn(1); if (e.key === 'ArrowLeft') void this.turn(-1) } }
     document.addEventListener('keydown', key)

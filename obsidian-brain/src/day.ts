@@ -3,6 +3,7 @@ import { Menu, Modal, Notice, Setting, setIcon } from 'obsidian'
 import { Task, addDays, addTask, daysUntil, finishTask, iso, noSwipe, parseIso, relDays } from './data'
 import { clock } from './ask'
 import { Slot, badge, readPlan, subjects, tint } from './lessons'
+import { TaskModal } from './form'
 import { entered, replan } from './plan'
 import { BOOK, Block, DayPlan, Item, LEVELS, Routine, blocksOn, logOf, mondayOf, offer, planWeek, routineDefaults, setLevel, stepsOf, streak, tally, taskKey, waterOf } from './week'
 import { subjectIn, understand } from './when'
@@ -159,11 +160,19 @@ function today(h: DayHost, day: DayPlan) {
   ph.createEl('h3', { text: 'Heute dran' })
   const last = Math.max(0, ...[...day.school, ...day.fixed].map((s) => s.to))
   ph.createSpan({ cls: 'brain-dim', text: last ? `Schule und Termine bis ${clock(last)}` : 'keine Schule' })
+  ph.createDiv('brain-grow')
+  plus(h, ph, day.day)
   if (!day.items.length) plan.createDiv({ cls: 'brain-dim', text: 'Nichts geplant. Genieß es.' })
   for (const x of day.items) itemRow(h, plan, x, changed)
   const foot = plan.createDiv('brain-chips left foot')
   foot.createEl('button', { text: 'Ganze Woche' }).onclick = () => h.go('woche')
   foot.createEl('button', { text: 'Buch öffnen' }).onclick = () => void plugin.show('lesen')
+}
+function plus(h: DayHost, host: HTMLElement, day: string) {
+  const b = host.createEl('button', { cls: 'brain-btn main brain-plus' })
+  setIcon(b.createSpan(), 'plus')
+  b.createSpan({ text: 'Aufgabe' })
+  b.onclick = () => new TaskModal(h.plugin.app, h.plugin, '', '', false, day).open()
 }
 function itemRow(h: DayHost, host: HTMLElement, x: Item, changed: () => void) {
   const { plugin } = h, row = host.createDiv('brain-item')
@@ -269,6 +278,7 @@ function weekView(h: DayHost, week: DayPlan[]) {
   head.createEl('h3', { text: h.week === 0 ? 'Diese Woche' : h.week === 1 ? 'Nächste Woche' : `${say(week[0].date)} bis ${say(week[6].date)}` })
   step('chevron-right', 'Woche danach', 1)
   head.createSpan({ cls: 'brain-dim brain-grow', text: 'Zieh Hausübungen und Freizeit auf einen anderen Tag, oder tipp darauf. Den Rest ordnet Brain neu.' })
+  plus(h, head, week.some((d) => d.day === iso()) ? iso() : week[0].day)
   const grid = noSwipe(body.createDiv('brain-days')), cols: HTMLElement[] = []
 
   const move = async (x: Item, to: string) => {
@@ -313,6 +323,11 @@ function weekView(h: DayHost, week: DayPlan[]) {
           m.addItem((i) => i.setTitle(`Auf ${y.date.toLocaleDateString('de-AT', { weekday: 'long' })}`).setIcon('calendar-days').onClick(() => void move(x, y.day)))
         m.showAtPosition(at)
       })
+    }
+    if (!past) {
+      const add = c.createEl('button', { cls: 'plus', attr: { 'aria-label': `Aufgabe am ${d.date.toLocaleDateString('de-AT', { weekday: 'long' })}` } })
+      setIcon(add, 'plus')
+      add.onclick = () => new TaskModal(plugin.app, plugin, '', '', false, d.day).open()
     }
   }
 }

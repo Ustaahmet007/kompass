@@ -50,12 +50,12 @@ export function taskForm(host: HTMLElement, plugin: BrainPlugin, saved: () => vo
 
 /** The same in a window of its own, with everything big enough to tap. */
 export class TaskModal extends Modal {
-  constructor(app: App, private plugin: BrainPlugin, private subject: string, private value = '', private test = false) { super(app) }
+  constructor(app: App, private plugin: BrainPlugin, private subject: string, private value = '', private test = false, /** The day it is meant for, if it was added there. */ private day: string | null = null) { super(app) }
   onOpen() {
     const { app, plugin, subject, contentEl: el } = this, all = subjects(app), plan = readPlan(plugin.settings.plan)
     this.modalEl.addClass('brain-sheet')
     el.addClass('brain-app', 'brain-modal')
-    let test: boolean | null = this.test || null, due: string | null = null
+    let picked = false, test: boolean | null = this.test || null, due: string | null = this.day
     const read = () => { const v = line.value; return understand(subject && !subjectIn(v, all) ? `${subject}: ${v}` : v, all, plan) }
     const line = lineInput(el, '', 'arrow-up', () => void save(), this.value)
 
@@ -67,28 +67,28 @@ export class TaskModal extends Modal {
       b.onclick = () => { test = on; show() }
       return b
     }
-    const homework = kind('list-checks', 'Hausübung', false), exam = kind('graduation-cap', 'Test', true)
+    const homework = kind('list-checks', 'Aufgabe', false), exam = kind('graduation-cap', 'Test', true)
 
     const days = el.createDiv('brain-chips left')
     const date = createEl('input', { type: 'date', cls: 'brain-date', attr: { 'aria-label': 'Datum' } })
-    date.onchange = () => { due = date.value || null; show() }
+    date.onchange = () => { due = date.value || null; picked = !!due; show() }
     const card = el.createDiv('brain-said banner'), row = el.createDiv('brain-row end')
     row.createEl('button', { cls: 'brain-btn', text: 'Abbrechen' }).onclick = () => this.close()
     const go = row.createEl('button', { cls: 'brain-btn main' })
     go.onclick = () => void save()
 
-    const state = () => { const s = read(), typed = !!line.value.trim(); return { ...s, typed, exam: test ?? (typed && s.exam), due: due ?? (typed ? s.due : null) } }
+    const state = () => { const s = read(), typed = !!line.value.trim(); return { ...s, typed, exam: test ?? (typed && s.exam), due: picked || !typed ? due : s.due ?? due } }
     const show = () => {
       const s = state(), about = s.subject ?? (subject || null)
-      this.titleEl.setText(s.exam ? 'Testtermin' : 'Hausübung')
-      line.placeholder = s.exam ? (subject ? 'Test am Freitag' : 'Physik Test am Freitag') : subject ? 'Nr. 5 bis morgen' : 'HÜ Mathe Nr. 5 bis morgen'
+      this.titleEl.setText(s.exam ? 'Testtermin' : 'Neue Aufgabe')
+      line.placeholder = s.exam ? (subject ? 'Test am Freitag' : 'Physik Test am Freitag') : subject ? 'Nr. 5 bis morgen' : this.day ? 'HÜ Mathe Nr. 5 oder Oma anrufen' : 'HÜ Mathe Nr. 5 bis morgen'
       homework.toggleClass('on', !s.exam)
       exam.toggleClass('on', s.exam)
       date.value = s.due ?? ''
       days.empty()
       const lesson = about ? understand(`${about} nächste Stunde`, all, plan).due : null
-      const day = (text: string, d: string) => { const b = days.createEl('button', { text, cls: d === s.due ? 'on' : '' }); b.onclick = () => { due = d; show() } }
-      const quick = new Map<string, string>([[iso(addDays(new Date(), 7)), 'In einer Woche'], [iso(addDays(new Date(), 1)), 'Morgen']])
+      const day = (text: string, d: string) => { const b = days.createEl('button', { text, cls: d === s.due ? 'on' : '' }); b.onclick = () => { due = d; picked = true; show() } }
+      const quick = new Map<string, string>([[iso(), 'Heute'], [iso(addDays(new Date(), 7)), 'In einer Woche'], [iso(addDays(new Date(), 1)), 'Morgen']])
       if (lesson) quick.set(lesson, `Nächste Stunde (${parseIso(lesson).toLocaleDateString('de-AT', { weekday: 'short' })})`)
       for (const [d, text] of [...quick].sort()) day(text, d)
       days.append(date)
@@ -109,6 +109,8 @@ export class TaskModal extends Modal {
       if (busy || !s.typed) return
       if (s.exam && !s.due) return void new Notice('Wann ist der Test? Wähl noch den Tag aus.')
       busy = true
+      // Added to a day, it stays on that day.
+      if (this.day && !s.exam && s.due === this.day) plugin.settings.routine.tasks[`Aufgaben.md|${s.text}`] = this.day
       await addTask(app, s.exam && !/#\p{L}/u.test(s.text) ? `${s.text} #test` : s.text, s.due)
       new Notice(`Eingetragen: ${s.text}${s.due ? `, ${relDays(daysUntil(s.due))}` : ''}`)
       this.close()
