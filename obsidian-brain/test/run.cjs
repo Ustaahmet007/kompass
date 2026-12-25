@@ -50,6 +50,7 @@ const parts = {
     await shot('aufgaben')
     ok('Aufgabe als Test eintragen und abhaken, direkt in der Notiz')
     await pg.click('.brain-nav button:has-text("Mehr")')
+    assert.equal(await pg.locator('.menu-item:has-text("Claude")').count(), 0) // only with a key
     await pg.click('.menu-item:has-text("Projekt-Labor")')
     await pg.waitForSelector('.brain-grid .brain-card:has-text("Wetterstation")')
     assert((await text()).includes('Wetterstation') && !(await text()).includes('Portfolio'))
@@ -394,7 +395,7 @@ const parts = {
 
     await home()
     await pg.click('.brain-hero button:has-text("Form")')
-    for (const [name, shape] of [['Stadt', 'stadt'], ['Schwarzes Loch', 'loch']]) {
+    for (const [name, shape] of [['Stadt', 'stadt'], ['Lichterkette', 'lichter']]) {
       await pg.click(`.brain-forms button:has-text("${name}")`)
       await pg.waitForFunction(`${v}.sky.scene.shape === '${shape}'`)
     }
@@ -1131,26 +1132,31 @@ const parts = {
     const at = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } static now() { return new RealDate(t).getTime() } }; document.dispatchEvent(new Event('visibilitychange')) }, t)
     const now = () => pg.evaluate(() => ['brain-tag', 'brain-nacht', 'theme-light', 'theme-dark'].filter((c) => document.body.hasClass(c)).join(' '))
     const zone = (z) => pg.evaluate((z) => { const o = Intl.DateTimeFormat; Intl.DateTimeFormat = function (...a) { const f = new o(...a); f.resolvedOptions = () => ({ timeZone: z }); return f } }, z)
-    // In December the sun sets around 15:15 UTC in Austria, and around 14:25 UTC in the middle of Turkey.
+    const phase = () => pg.evaluate(() => (document.body.hasClass('brain-abend') ? 'abend ' : '') + [...document.body.classList].filter((c) => /^theme-/.test(c)).join())
+    // In December the sun sets around 15:15 UTC in Austria, and around 14:25 UTC in the middle of Turkey. Around that time the sky is red.
     await zone('Europe/Vienna')
-    await at('2026-12-25T14:50Z')
-    assert.equal(await now(), 'brain-tag theme-light')
-    await at('2026-12-25T15:40Z')
-    assert.equal(await now(), 'brain-nacht theme-dark')
-    await at('2026-12-25T14:50Z')
-    await zone('Europe/Istanbul')
-    await at('2026-12-25T14:50Z')
-    assert.equal(await now(), 'brain-nacht theme-dark')
-    await at('2026-12-25T10:00Z')
-    assert.equal(await now(), 'brain-tag theme-light')
-    ok('das Licht folgt der Sonne, auch an einem anderen Ort')
+    for (const [z, h, want] of [['Vienna', '14:20', 'theme-light'], ['Vienna', '15:10', 'abend theme-dark'], ['Vienna', '16:00', 'theme-dark'], ['Vienna', '14:20', 'theme-light'], ['Istanbul', '14:20', 'abend theme-dark'], ['Istanbul', '15:10', 'theme-dark'], ['Istanbul', '10:00', 'theme-light'], ['Istanbul', '04:50', 'abend theme-dark'], ['Istanbul', '10:00', 'theme-light']]) {
+      await zone(`Europe/${z}`)
+      await at(`2026-12-25T${h}Z`)
+      await pg.waitForSelector('.brain-dusk', { state: 'detached' })
+      assert.equal(await phase(), want, `${z} ${h}`)
+    }
+    ok('das Licht folgt der Sonne, auch an einem anderen Ort, mit Abendrot dazwischen')
 
     await cmd('raum-tag')
     await pg.waitForSelector('.dial .view')
+    const tap = async () => { await pg.click('.brain-lamp'); await pg.waitForSelector('.brain-dusk'); await pg.waitForSelector('.brain-dusk', { state: 'detached' }); return phase() }
     await pg.click('.brain-lamp')
-    assert.equal(await now(), 'brain-nacht theme-dark')
+    await pause(900)
+    await shot('sonne-geht-unter')
+    await pg.waitForSelector('.brain-dusk', { state: 'detached' })
+    assert.equal(await phase(), 'abend theme-dark')
+    await shot('abendrot')
+    assert.deepEqual([await tap(), await tap(), await tap(), await tap()], ['theme-dark', 'theme-light', 'abend theme-dark', 'theme-dark'])
     await at('2026-12-25T11:00Z')
-    assert.equal(await now(), 'brain-nacht theme-dark', 'stays as switched')
+    assert.equal(await phase(), 'theme-dark', 'stays as switched')
+    await at('2026-12-25T14:20Z')
+    assert.equal(await phase(), 'theme-dark', 'dusk alone does not end it')
     await at('2026-12-25T16:00Z') // dark by itself now, so the lamp follows the sun again
     await at('2026-12-26T10:00Z')
     assert.equal(await now(), 'brain-tag theme-light')
@@ -1160,6 +1166,8 @@ const parts = {
     await pause(700)
     await pg.mouse.up()
     await pg.click('.menu-item:has-text("Immer Nacht")')
+    await pg.waitForSelector('.brain-dusk')
+    await pg.waitForSelector('.brain-dusk', { state: 'detached' })
     assert.equal(await now(), 'brain-nacht theme-dark')
     assert.equal(await pg.evaluate(() => brain.settings.light.mode), 'nacht')
     assert(await pg.evaluate(async () => { await document.fonts.ready; return document.fonts.check('17px "Brain Sans"') && document.fonts.check('30px "Brain Serif"') && [...document.fonts].some((f) => f.family.includes('Brain Serif') && f.status === 'loaded') }))
@@ -1183,8 +1191,8 @@ const parts = {
     await pg.waitForSelector('.brain-book .leaf')
     await da('2–3 / 24')
     // The paper goes with the lamp until someone picks one.
-    const paper = () => pg.getAttribute('.brain-stage', 'data-paper'), lamp = async () => { await pg.click('.brain-lamp'); await pause(500); return paper() }
-    assert.deepEqual([await lamp(), await lamp()].sort(), ['hell', 'nacht'])
+    const paper = () => pg.getAttribute('.brain-stage', 'data-paper'), lamp = async () => { await pg.click('.brain-lamp'); await pg.waitForSelector('.brain-dusk', { state: 'detached' }); return paper() }
+    assert.deepEqual([await lamp(), await lamp(), await lamp()].sort(), ['hell', 'nacht', 'sepia'])
     await pg.click('.bookbar [aria-label="Papier"]')
     await pg.click('.menu-item:has-text("Sepia")')
     assert.deepEqual([await lamp(), await lamp()], ['sepia', 'sepia'])
@@ -1229,6 +1237,54 @@ const parts = {
     assert.equal(await seite(), '24 / 24')
     ok('blättern mit Tipp, Finger, Tasten und Regler')
 
+    // Two fingers, starting a bit apart in time: the spot between them stays, no sheet is lifted, and it is sharp.
+    await pg.locator('.bookfoot input').fill('8')
+    await da('8–9 / 24')
+    const z = () => pg.evaluate(() => { const b = document.querySelector('.brain-book'), r = b.getBoundingClientRect(); return { z: r.width / b.offsetWidth, x: r.left, y: r.top, w: r.width, h: r.height } })
+    const cx = s.x + s.width * 0.3, cy = s.y + s.height * 0.3, was = await z(), spot = [(cx - was.x) / was.z, (cy - was.y) / was.z]
+    await touch('touchStart', [[cx - 40, cy]])
+    await touch('touchMove', [[cx - 50, cy]])
+    await touch('touchStart', [[cx - 50, cy], [cx + 50, cy]])
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [[cx - 50 - i * 10, cy], [cx + 50 + i * 10, cy]]); await pause(16) }
+    await touch('touchEnd', [])
+    await pause(900)
+    let v = await z()
+    assert(Math.abs(v.z - 3) < 0.1 && Math.hypot(v.x + spot[0] * v.z - cx, v.y + spot[1] * v.z - cy) < 14, JSON.stringify([was, v, spot, cx, cy]))
+    assert.deepEqual([await seite(), await pg.locator('.brain-book .leaf').count()], ['8–9 / 24', 0])
+    assert(await pg.evaluate(() => { const c = document.querySelector('.brain-book .sharp'), r = c.getBoundingClientRect(); return c.width >= r.width * Math.min(2, devicePixelRatio) - 3 }))
+    await shot('buch-nah')
+    // One finger moves it, and not out of sight.
+    await touch('touchStart', [[cx, cy]])
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', [[cx - i * 10, cy - i * 8]]); await pause(16) }
+    await touch('touchEnd', [])
+    const n = await z()
+    assert(Math.abs(n.x - v.x + 80) < 3 && Math.abs(n.y - v.y + 64) < 3 && await seite() === '8–9 / 24', JSON.stringify([v, n]))
+    for (let k = 0; k < 6; k++) { await touch('touchStart', [[x(0.2), s.y + 60]]); await touch('touchMove', [[x(0.9), s.y + s.height - 40]]); await touch('touchEnd', []) }
+    v = await z()
+    assert(v.x <= s.x + 13 && v.y <= s.y + 13 && v.x > s.x - 5, JSON.stringify(v))
+    // The edge leads on: to the right page, then to the next sheet.
+    await pg.mouse.click(x(0.97), y)
+    await pause(300)
+    assert.equal(await seite(), '8–9 / 24')
+    assert((await z()).x < s.x - 200)
+    await pg.mouse.click(x(0.97), y)
+    await da('10–11 / 24')
+    await pause(500)
+    v = await z()
+    assert(v.x > s.x - 5 && Math.abs(v.z - 3) < 0.1, JSON.stringify(v))
+    await pg.mouse.click(x(0.03), y)
+    await da('8–9 / 24')
+    await pg.click('[aria-label="Ganze Seite"]')
+    assert.equal((await z()).z, 1)
+    assert(!(await pg.locator('.brain-book .sharp').count()) && !(await pg.isVisible('[aria-label="Ganze Seite"]')))
+    await pg.mouse.dblclick(x(0.45), y)
+    assert.equal(Math.round((await z()).z), 2)
+    await pg.mouse.dblclick(x(0.5), y)
+    assert.equal((await z()).z, 1)
+    await pg.mouse.click(x(0.95), y)
+    await da('10–11 / 24')
+    ok('Bücher vergrößern mit zwei Fingern oder Doppeltipp, scharf, und weiterlesen')
+
     await pg.locator('.bookfoot input').fill('9')
     await da('8–9 / 24')
     await pg.click('[aria-label="Gedanke notieren"]')
@@ -1270,7 +1326,7 @@ const parts = {
     const farbe = () => pg.evaluate(() => { const s = app.workspace.getLeavesOfType('brain-room')[0].view.sky.scene; return s.pts.find((p) => p.kind === 'hub' && p.name === 'Physik').f })
     const kachel = () => pg.evaluate(() => document.querySelector('.modal [data-subject="Physik"]').style.getPropertyValue('--h'))
     const vorher = [await farbe(), await kachel()]
-    assert.equal(+vorher[1], Math.round((vorher[0] * 137.5 + 190) % 360))
+    assert.equal(+vorher[1], [206, 14, 104, 40, 282][vorher[0]]) // the same colour as in the galaxy
     const eng = await pg.evaluate(async () => { const b = document.querySelector('.modal .tile:not(.sure) b'), t = b.textContent; b.textContent = 'Geschichte'; const over = b.scrollWidth - b.clientWidth; b.textContent = t; return over })
     assert(eng <= 0, `„Geschichte" ist um ${eng} Punkte zu breit`)
     await pg.click('.modal button:has-text("Ja, für Labor")')
@@ -1570,12 +1626,12 @@ const parts = {
     const cam = () => pg.evaluate(`(({ yaw, zoom }) => ({ yaw, zoom }))(${view}.scene)`)
     const active = () => pg.evaluate(() => { let n = 0; app.workspace.iterateRootLeaves(() => { n++ }); return [n, app.workspace.getActiveFile()?.path] })
     await pg.click('text=Anpassen')
-    for (const s of ['Universum', 'Gehirn', 'Platine', 'Stadt', 'Baum', 'DNA', 'Schwarzes Loch']) {
+    for (const s of ['Universum', 'Gehirn', 'Stadt', 'Baum', 'Blumenwiese', 'Lichterkette', 'Sternbilder']) {
       await pg.click(`.brain-shapes button:has-text("${s}")`)
       await pause(1100)
       await shot(`universum-${s.toLowerCase()}`)
     }
-    assert.equal(await pg.evaluate(() => brain.settings.universe.shape), 'loch')
+    assert.equal(await pg.evaluate(() => brain.settings.universe.shape), 'sterne')
     // Every star has a place, and nothing lies outside of the picture.
     assert.deepEqual(await pg.evaluate(`${view}.scene.pts.filter((p) => p.to.some((x) => !Number.isFinite(x) || Math.abs(x) > 1.4)).length`), 0)
     await pg.click('.brain-shapes button:has-text("Universum")')

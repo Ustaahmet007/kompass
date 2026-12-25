@@ -3,7 +3,7 @@ import { Menu, Modal, Notice, TFile, setIcon } from 'obsidian'
 import { appendTo, chooseFiles, ensureFolder, filesOf, freePath, iso, noSwipe } from './data'
 import { readToday } from './day'
 import { light } from './light'
-import { openPdf, pdfPage } from './pdf'
+import { openPdf, pdfPage, pdfPart } from './pdf'
 import type BrainPlugin from './main'
 
 export const SHELF = 'Bücher'
@@ -19,7 +19,7 @@ export interface Reading {
 const PAPERS = { hell: ['Hell', 'sun'], sepia: ['Sepia', 'sunset'], nacht: ['Nacht', 'moon'] } as const
 type Paper = keyof typeof PAPERS
 export const readingDefaults = (): Reading => ({ books: {}, log: {}, paper: 'hell', auto: true })
-const paperOf = ({ auto, paper }: Reading): Paper => (auto ? (light.night ? 'nacht' : 'hell') : paper)
+const paperOf = ({ auto, paper }: Reading): Paper => (auto ? ({ tag: 'hell', abend: 'sepia', nacht: 'nacht' } as const)[light.phase] : paper)
 export const booksOf = (plugin: BrainPlugin) => {
   const { books } = plugin.settings.reading
   return filesOf(plugin.app).filter((f) => f.extension === 'pdf' && f.path.startsWith(`${SHELF}/`))
@@ -123,6 +123,9 @@ export function reach(p: Pt, c: Pt, h: number): Pt {
   return q
 }
 
+/** How far two fingers can enlarge a book. */
+const CLOSE = 5
+
 export class Reader {
   private doc: any
   private cache = new Map<number, Promise<HTMLCanvasElement>>()
@@ -143,6 +146,10 @@ export class Reader {
   private next = 0
   private busy = false
   private closed = false
+  /** Enlarged by `z`, and moved by x and y. */
+  private view = { z: 1, x: 0, y: 0 }
+  private zoomOut!: HTMLElement
+  private sharpening = 0
   private raf = 0
   private touched = Date.now()
   private unsaved = 0
@@ -157,6 +164,8 @@ export class Reader {
     tool('arrow-left', 'Zum Regal', this.back)
     top.createEl('b', { cls: 'brain-grow name', text: file.basename })
     tool('message-square-plus', 'Gedanke notieren', () => new ThoughtModal(plugin, file, this.page).open())
+    this.zoomOut = tool('zoom-out', 'Ganze Seite', () => this.look(1))
+    this.zoomOut.hide()
     const paper = tool('lamp', 'Papier', (e) => {
       const m = new Menu(), pick = (auto: boolean, p: Paper) => () => { s.auto = auto; s.paper = p; show(); void plugin.saveSettings() }
       m.addItem((i) => i.setTitle('Wie die Lampe').setIcon('lamp').setChecked(s.auto).onClick(pick(true, 'hell')))
@@ -169,7 +178,7 @@ export class Reader {
       if (this.stage.dataset.paper === p) return
       this.stage.dataset.paper = p
       this.cache.clear()
-      if (this.sides.length) void this.settle()
+      if (this.sides.length) void this.settle().then(() => this.sharpen())
     }
     window.addEventListener('brain-light', show)
     this.off.push(() => window.removeEventListener('brain-light', show))
@@ -209,6 +218,7 @@ export class Reader {
     this.closed = true
     cancelAnimationFrame(this.raf)
     this.off.forEach((f) => f())
+    window.clearTimeout(this.sharpening)
     this.cache.clear()
     void this.doc?.destroy()
     void this.plugin.saveSettings()
@@ -245,6 +255,7 @@ export class Reader {
     const two = W > H * 1.05, w = Math.floor(Math.min(H * this.ratio, W / (two ? 2 : 1))), h = Math.floor(w / this.ratio)
     if (two === this.two && w === this.w && h === this.h) return
     this.drop()
+    this.look(1)
     Object.assign(this, { two, w, h })
     this.cache.clear()
     this.book.toggleClass('two', two)
@@ -258,6 +269,7 @@ export class Reader {
     el.toggleClass('blank', n < 1 || n > this.pages)
     el.dataset.n = String(n)
     if (!c) return void el.empty()
+    el.querySelector('.sharp')?.remove()
     let own = el.querySelector('canvas')
     if (!own) own = el.createEl('canvas')
     own.width = c.width
@@ -281,6 +293,57 @@ export class Reader {
     this.touched = Date.now()
     this.page = Math.min(this.pages, Math.max(1, n))
     await this.settle()
+    this.sharpen()
+  }
+
+  // ---------- zoom ----------
+  /** Enlarges to `z` and moves there. The book never leaves the screen, and what fits is centred. */
+  private look(z: number, x = this.view.x, y = this.view.y) {
+    const { book: b, stage: s } = this, was = this.view.z
+    z = z < 1.04 ? 1 : Math.min(CLOSE, z)
+    const hold = (t: number, off: number, size: number, room: number) => size * z <= room ? (room - size * z) / 2 - off : Math.min(12 - off, Math.max(room - 12 - size * z - off, t))
+    this.view = z === 1 ? { z, x: 0, y: 0 } : { z, x: hold(x, b.offsetLeft, b.offsetWidth, s.clientWidth), y: hold(y, b.offsetTop, b.offsetHeight, s.clientHeight) }
+    b.style.transform = z === 1 ? '' : `translate(${this.view.x}px, ${this.view.y}px) scale(${z})`
+    s.toggleClass('near', z > 1)
+    this.zoomOut.toggle(z > 1)
+    if (z !== was || z > 1) this.sharpen()
+  }
+  /** Enlarges around a point of the stage. */
+  private lookAt(z: number, at: Pt) {
+    const { view: v, book: b } = this, k = z / v.z
+    this.look(z, at.x - b.offsetLeft - (at.x - b.offsetLeft - v.x) * k, at.y - b.offsetTop - (at.y - b.offsetTop - v.y) * k)
+  }
+  /** Draws what is on screen anew in full sharpness, once the fingers rest. */
+  private sharpen() {
+    window.clearTimeout(this.sharpening)
+    if (this.view.z === 1) return void this.book.querySelectorAll('.sharp').forEach((c) => c.remove())
+    this.sharpening = window.setTimeout(() => {
+      const { view: { z, x, y }, book: b, stage: s, w, h } = this, mine = this.sharpening
+      for (const [i, el] of this.sides.entries()) {
+        const n = Number(el.dataset.n), left = this.two && i ? w : 0
+        if (!(n >= 1 && n <= this.pages) || (!this.two && !i)) continue
+        const x0 = Math.max(0, (-b.offsetLeft - x) / z - left), y0 = Math.max(0, (-b.offsetTop - y) / z)
+        const x1 = Math.min(w, (s.clientWidth - b.offsetLeft - x) / z - left), y1 = Math.min(h, (s.clientHeight - b.offsetTop - y) / z)
+        if (x1 - x0 < 1 || y1 - y0 < 1) { el.querySelector('.sharp')?.remove(); continue }
+        void pdfPart(this.doc, n, w, { k: z * Math.min(2, window.devicePixelRatio || 1), x: x0, y: y0, w: x1 - x0, h: y1 - y0 }).then((c) => {
+          if (this.closed || mine !== this.sharpening || el.dataset.n !== String(n)) return
+          onPaper(c, paperOf(this.plugin.settings.reading)).addClass('sharp')
+          Object.assign(c.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` })
+          el.querySelector('.sharp')?.remove()
+          el.append(c)
+        }).catch(() => null)
+      }
+    }, 160)
+  }
+  /** The next bit to read while enlarged: the other page on screen first, then the next sheet, from its top. */
+  private async leap(dir: number) {
+    const { view: v, book: b, stage: s, w, two } = this, a = this.first(), wide = w * v.z
+    const right = two && (s.clientWidth / 2 - b.offsetLeft - v.x) / v.z > w, whole = 2 * wide <= s.clientWidth
+    const to = (side: number) => this.look(v.z, (two && side ? -wide : 0) + (wide < s.clientWidth ? (s.clientWidth - wide) / 2 : 12) - b.offsetLeft, 12 - b.offsetTop)
+    if (two && !whole && right === dir < 0 && a + (dir > 0 ? 1 : 0) >= 1 && a + (dir > 0 ? 1 : 0) <= this.pages) return to(dir > 0 ? 1 : 0)
+    if (!this.can(dir)) return
+    await this.jump(a + dir * this.step)
+    to(dir > 0 && this.first() ? 0 : 1)
   }
 
   // ---------- turning ----------
@@ -403,6 +466,7 @@ export class Reader {
     if (next) void this.turn(next)
   }
   async turn(dir: number, y = 1) {
+    if (this.view.z > 1) return this.leap(dir)
     // Impatient taps are not lost: the sheet in the air lands, and the next one follows.
     if (this.busy) { if (this.falling) { this.hurry = true; this.next = dir } return }
     if (!this.can(dir)) return
@@ -412,7 +476,10 @@ export class Reader {
     else this.busy = false
   }
   private gestures() {
-    let g: { x: number; y: number; t: number; id: number; dir: number; now: Pt; ready: boolean; up: boolean } | null = null
+    const fingers = new Map<number, Pt>()
+    /** Two fingers: how far apart they were, how large the book was, and the spot of the book between them. */
+    let pinch: { far: number; z: number; spot: Pt } | null = null, tapped = { t: 0, x: 0, y: 0 }
+    let g: { from: Pt; x: number; y: number; t: number; id: number; dir: number; now: Pt; ready: boolean; up: boolean } | null = null
     const s = this.stage
     /** The paper follows the finger with a tiny delay, which takes out every jerk. */
     const follow = () => {
@@ -429,34 +496,65 @@ export class Reader {
       const left = Math.abs(l.end.x - l.p.x) / (2 * this.w), go = 1 - left > 0.3 || (fast && moved > 25)
       void this.land(go, 200 + 420 * (go ? left : 1 - left), true)
     }
+    const here = (e: Pt) => { const b = s.getBoundingClientRect(); return { x: e.x - b.left, y: e.y - b.top } }
+    const both = () => { const [a, b] = [...fingers.values()]; return { far: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), mid: here({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) } }
     s.onpointerdown = (e) => {
-      if (g) return
+      this.touched = Date.now()
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.size === 2) {
+        // A sheet that was just lifted by the first finger lies down again.
+        if (g?.ready) { this.drop(); void this.settle() }
+        g = null
+        const { far, mid } = both(), { view: v, book: b } = this
+        pinch = { far, z: v.z, spot: { x: (mid.x - b.offsetLeft - v.x) / v.z, y: (mid.y - b.offsetTop - v.y) / v.z } }
+        s.setPointerCapture(e.pointerId)
+        return
+      }
+      if (g || pinch) return
       if (this.falling) this.hurry = true
-      g = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, dir: 0, now: { x: e.clientX, y: e.clientY }, ready: false, up: false }
+      g = { from: { x: this.view.x, y: this.view.y }, x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, dir: 0, now: { x: e.clientX, y: e.clientY }, ready: false, up: false }
       s.setPointerCapture(e.pointerId)
     }
     s.onpointermove = (e) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pinch) {
+        if (fingers.size < 2) return
+        const { far, mid } = both(), z = Math.min(CLOSE, Math.max(1, (pinch.z * far) / pinch.far))
+        return this.look(z, mid.x - this.book.offsetLeft - pinch.spot.x * z, mid.y - this.book.offsetTop - pinch.spot.y * z)
+      }
       if (!g || e.pointerId !== g.id || g.up) return
       g.now = { x: e.clientX, y: e.clientY }
+      if (this.view.z > 1) return this.look(this.view.z, g.from.x + e.clientX - g.x, g.from.y + e.clientY - g.y)
       if (g.dir || this.busy) return
       const dx = g.x - e.clientX
       if (Math.abs(dx) < 7 || !this.can(Math.sign(dx))) return
       g.dir = Math.sign(dx)
       this.busy = true
       this.touched = Date.now()
-      const b = this.book.getBoundingClientRect()
+      const b = this.book.getBoundingClientRect(), mine = g
       void this.raise(g.dir, (g.y - b.top) / b.height).then((ok) => {
-        if (!ok || !g) { this.drop(); return }
+        if (!ok || g !== mine) { this.drop(); void this.settle(); return }
         g.ready = true
         if (g.up) finish(); else follow()
       })
     }
     s.onpointerup = s.onpointercancel = (e) => {
+      fingers.delete(e.pointerId)
+      if (pinch) { if (!fingers.size) pinch = null; return }
       if (!g || e.pointerId !== g.id) return
       if (g.dir) { g.up = true; if (g.ready) finish(); return }
       const still = Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10, b = s.getBoundingClientRect(), at = (e.clientX - b.left) / b.width
       g = null
-      if (still && e.type === 'pointerup' && (at > 0.6 || at < 0.4)) void this.turn(at > 0.6 ? 1 : -1, e.clientY < b.top + b.height * 0.36 ? 0 : 1)
+      if (!still || e.type !== 'pointerup') return
+      // Enlarged, only the outer edges turn. The rest is for moving around and for a double tap.
+      const edge = this.view.z > 1 ? 0.15 : 0.4
+      if (at > edge && at < 1 - edge) {
+        const twice = e.timeStamp - tapped.t < 350 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 40
+        tapped = twice ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY }
+        if (twice) { if (this.view.z > 1) this.look(1); else this.lookAt(2, here({ x: e.clientX, y: e.clientY })) }
+        return
+      }
+      void this.turn(at > 0.6 ? 1 : -1, e.clientY < b.top + b.height * 0.36 ? 0 : 1)
     }
     const key = (e: KeyboardEvent) => { if (s.isShown() && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { if (e.key === 'ArrowRight') void this.turn(1); if (e.key === 'ArrowLeft') void this.turn(-1) } }
     document.addEventListener('keydown', key)

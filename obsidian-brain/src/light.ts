@@ -1,15 +1,18 @@
 import { Menu } from 'obsidian'
 import type BrainPlugin from './main'
 
-/** Day or night: with the sun, like the iPad, or always the same. */
-export const LIGHTS = { sonne: ['Mit der Sonne', 'sunrise'], ipad: ['Wie das iPad', 'tablet'], tag: ['Immer Tag', 'sun'], nacht: ['Immer Nacht', 'moon'] } as const
+/** Day, dusk or night: with the sun, like the iPad, or always the same. */
+export const LIGHTS = { sonne: ['Mit der Sonne', 'sunrise'], ipad: ['Wie das iPad', 'tablet'], tag: ['Immer Tag', 'sun'], abend: ['Immer Abendrot', 'sunset'], nacht: ['Immer Nacht', 'moon'] } as const
 export type Mode = keyof typeof LIGHTS
 /** `hand`: someone switched the lamp. That counts until the light would have changed by itself. */
-export interface Light { mode: Mode; hand: { night: boolean; auto: boolean } | null }
+export interface Light { mode: Mode; hand: { phase: Phase; auto: Phase } | null }
+export type Phase = 'tag' | 'abend' | 'nacht'
+/** What a tap on the lamp leads to. */
+const NEXT: Record<Phase, Phase> = { tag: 'abend', abend: 'nacht', nacht: 'tag' }
 export const lightDefaults = (): Light => ({ mode: 'sonne', hand: null })
 
 /** What is drawn on a canvas asks here. */
-export const light = { night: true }
+export const light: { night: boolean; phase: Phase } = { night: true, phase: 'nacht' }
 
 /** Roughly where someone is, taken from the time zone. The iPad changes it on a journey, and nobody has to be asked for the place. */
 const PLACES: Record<string, [number, number]> = {
@@ -30,30 +33,74 @@ export function sun(d: Date, [lat, lon]: [number, number]): [number, number] {
   return [day + (noon - 4 * half) * 6e4, day + (noon + 4 * half) * 6e4]
 }
 const dark = () => window.matchMedia('(prefers-color-scheme: dark)').matches
-/** What it would be if nobody had touched the lamp. */
-function auto(mode: Mode) {
-  if (mode === 'tag' || mode === 'nacht') return mode === 'nacht'
-  if (mode === 'ipad') return dark()
-  const now = new Date(), [up, down] = sun(now, place())
-  return now.getTime() < up || now.getTime() > down
+const MINUTE = 6e4
+/** What it would be if nobody had touched the lamp. The sky is red around sunrise and sunset. */
+function auto(mode: Mode): Phase {
+  if (mode === 'ipad') return dark() ? 'nacht' : 'tag'
+  if (mode !== 'sonne') return mode
+  const t = Date.now(), [up, down] = sun(new Date(), place())
+  if (t < up - 25 * MINUTE || t > down + 30 * MINUTE) return 'nacht'
+  return t < up + 25 * MINUTE || t > down - 40 * MINUTE ? 'abend' : 'tag'
 }
 
 /** Puts the right light on everything. Called every minute, so it only does something when it changes. */
-export function applyLight(plugin: BrainPlugin) {
+export function applyLight(plugin: BrainPlugin, watched = false) {
   const { light: l, look } = plugin.settings, a = auto(l.mode)
-  if (l.hand && l.hand.auto !== a) { l.hand = null; void plugin.saveSettings() }
-  const night = l.hand?.night ?? a, { classList } = document.body, was = light.night, fresh = !classList.contains('brain-tag') && !classList.contains('brain-nacht')
-  light.night = night
-  classList.toggle('brain-nacht', night)
-  classList.toggle('brain-tag', !night)
-  classList.toggle('brain-look', look)
-  // Not in the public types, but it is what the switch under Settings, Appearance calls.
-  if (look && classList.contains('theme-dark') !== night) (plugin.app as { changeTheme?(t: string): void }).changeTheme?.(night ? 'obsidian' : 'moonstone')
-  if (was !== night || fresh) window.dispatchEvent(new Event('brain-light'))
+  // Older versions only knew day and night.
+  if (l.hand && !l.hand.phase) l.hand = null
+  if (l.hand && l.hand.auto !== a) {
+    // Dusk alone doesn't end what someone chose, the day or night after it does.
+    if (a === 'abend' && l.mode === 'sonne') l.hand.auto = a; else l.hand = null
+    void plugin.saveSettings()
+  }
+  const phase = l.hand?.phase ?? a, { classList } = document.body, fresh = !classList.contains('brain-tag') && !classList.contains('brain-nacht'), was = light.phase
+  const put = () => {
+    const night = phase !== 'tag'
+    light.phase = phase
+    light.night = night
+    classList.toggle('brain-nacht', night)
+    classList.toggle('brain-abend', phase === 'abend')
+    classList.toggle('brain-tag', !night)
+    classList.toggle('brain-look', plugin.settings.look)
+    // Not in the public types, but it is what the switch under Settings, Appearance calls.
+    if (look && classList.contains('theme-dark') !== night) (plugin.app as { changeTheme?(t: string): void }).changeTheme?.(night ? 'obsidian' : 'moonstone')
+    if (was !== phase || fresh) window.dispatchEvent(new Event('brain-light'))
+  }
+  if (fresh || was === phase) return void (playing || put())
+  // By itself it only plays where nobody is in the middle of something.
+  if (watched || document.querySelector('.workspace-leaf.mod-active .brain-page.home')) sky(was, phase, put); else put()
+}
+
+/** Above and at the horizon, and how high the sun or the moon is, from 0 to 1. */
+const HEAVEN: Record<Phase, { sky: string; sun: number; moon: number }> = {
+  tag: { sky: 'linear-gradient(#a9cbd0, #dfe8d6 70%, #f4ecd2)', sun: 0.82, moon: -0.3 },
+  abend: { sky: 'linear-gradient(#3f3158, #86486c 38%, #d9745a 70%, #f6b76a)', sun: 0.2, moon: -0.3 },
+  nacht: { sky: 'linear-gradient(#10161a, #1b2430 55%, #2b3440)', sun: -0.3, moon: 0.72 },
+}
+let playing = false
+/** The sun goes down or comes up over the whole screen, and the room behind it has the new light. */
+function sky(from: Phase, to: Phase, put: () => void) {
+  if (playing) return
+  if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return put()
+  playing = true
+  const el = document.body.createDiv('brain-dusk'), a = HEAVEN[from], b = HEAVEN[to]
+  const glide = (e: HTMLElement, frames: Keyframe[], duration: number, delay = 0) => e.animate(frames, { duration, delay, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' })
+  el.createDiv('air').style.background = a.sky
+  const next = el.createDiv('air')
+  next.style.background = b.sky
+  glide(next, [{ opacity: 0 }, { opacity: 1 }], 1300, 250)
+  const high = (x: number) => ({ transform: `translateY(${(1 - x) * 100}vh)` })
+  for (const k of ['sun', 'moon'] as const) if (a[k] > 0 || b[k] > 0) glide(el.createDiv(`way ${k}`), [high(a[k]), high(b[k])], 1700, 100)
+  el.createDiv('land')
+  glide(el, [{ opacity: 0 }, { opacity: 1 }], 380)
+  window.setTimeout(put, 1250)
+  window.setTimeout(() => { glide(el, [{ opacity: 1 }, { opacity: 0 }], 900) }, 1750)
+  window.setTimeout(() => { playing = false; el.remove() }, 2680)
 }
 export function setMode(plugin: BrainPlugin, mode: Mode) {
+  if (playing) return
   plugin.settings.light = { mode, hand: null }
-  applyLight(plugin)
+  applyLight(plugin, true)
   void plugin.saveSettings()
 }
 
@@ -62,7 +109,7 @@ const LAMP = `<svg viewBox="0 0 56 62" aria-hidden="true"><path class="wire" d="
 /** The light in the room, and the lamp that switches it. A long press asks what it should follow. */
 export function lamp(host: HTMLElement, plugin: BrainPlugin) {
   host.createDiv('brain-air').createDiv('wall').createDiv('sun')
-  const b = host.createDiv('brain-air top').createEl('button', { cls: 'brain-lamp', attr: { 'aria-label': 'Licht: Tag oder Nacht' } })
+  const b = host.createDiv('brain-air top').createEl('button', { cls: 'brain-lamp', attr: { 'aria-label': 'Licht: Tag, Abendrot oder Nacht' } })
   b.append(new DOMParser().parseFromString(LAMP.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml').documentElement)
   let timer = 0, long = false
   const ask = () => {
@@ -76,10 +123,10 @@ export function lamp(host: HTMLElement, plugin: BrainPlugin) {
   b.onpointerleave = b.onpointercancel = () => { window.clearTimeout(timer); b.removeClass('held') }
   b.oncontextmenu = (e) => { e.preventDefault() }
   b.onclick = () => {
-    if (long) return
-    const l = plugin.settings.light, night = !light.night, a = auto(l.mode)
-    l.hand = night === a ? null : { night, auto: a }
-    applyLight(plugin)
+    if (long || playing) return
+    const l = plugin.settings.light, phase = NEXT[light.phase], a = auto(l.mode)
+    l.hand = phase === a ? null : { phase, auto: a }
+    applyLight(plugin, true)
     void plugin.saveSettings()
   }
 }

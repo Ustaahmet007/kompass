@@ -1,6 +1,6 @@
 import { App, FuzzySuggestModal, Menu, Notice, TFile, TextFileView, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { INK_EXT, chooseFiles, ensureFolder, filesOf, freePath, hash, iso, noSwipe, sourceOf } from './data'
-import { ClaudeError, transcribe } from './claude'
+import { ClaudeError, getKey, transcribe } from './claude'
 import { openPdf, pdfPage, pdfPart } from './pdf'
 import { PdfModal } from './export'
 import { TaskModal } from './form'
@@ -1185,7 +1185,7 @@ export class InkView extends TextFileView {
     m.addSeparator()
     m.addItem((i) => i.setTitle('Formen begradigen (Stift kurz halten)').setChecked(this.set.shapes).onClick(() => { this.set.shapes = !this.set.shapes; this.keep() }))
     m.addItem((i) => i.setTitle('Auf Breite einpassen').setIcon('maximize').onClick(() => { this.setZoom(1, 0, 0) }))
-    m.addItem((i) => i.setTitle('In Text umwandeln (Claude)').setIcon('sparkles').onClick(() => this.toText()))
+    if (getKey(this.app)) m.addItem((i) => i.setTitle('In Text umwandeln (Claude)').setIcon('sparkles').onClick(() => this.toText()))
     const at = this.current()
     m.addItem((i) => i.setTitle(`Seite ${at + 1} löschen`).setIcon('trash').onClick(() => {
       const rest = doc.pages.filter((_, n) => n !== at)

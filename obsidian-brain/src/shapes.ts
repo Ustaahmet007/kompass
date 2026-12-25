@@ -3,18 +3,18 @@ import { hash } from './data'
 export const SHAPES = {
   universum: ['Universum', 'Die Ordner liegen in vier Spiralarmen.'],
   gehirn: ['Gehirn', 'Jeder Ordner ist eine Hirnregion.'],
-  platine: ['Platine', 'Jeder Ordner ist ein Chip, die Notizen sind seine Lötpunkte.'],
   stadt: ['Stadt', 'Jeder Ordner ist ein Viertel. Je mehr Seiten, desto höher der Turm.'],
   baum: ['Baum', 'Jeder Ordner ist ein Ast, der mit jeder Notiz dichter wird.'],
-  dna: ['DNA', 'Jede Notiz ist eine Sprosse, alte unten, neue oben.'],
-  loch: ['Schwarzes Loch', 'Je neuer eine Notiz ist, desto näher ist sie der Mitte.'],
+  wiese: ['Blumenwiese', 'Jeder Ordner ist eine Blume, die mit jeder Notiz größer wird.'],
+  lichter: ['Lichterkette', 'Jeder Ordner ist eine Kette, jede Notiz ein Lämpchen daran.'],
+  sterne: ['Sternbilder', 'Jeder Ordner ist ein eigenes Sternbild.'],
 } as const
 export type Shape = keyof typeof SHAPES
 /** Yaw and pitch that show a shape best. */
-export const FACE: Record<Shape, [number, number]> = { universum: [0.4, 0.85], gehirn: [1.15, 0.2], platine: [0.3, 0.95], stadt: [0.6, 0.5], baum: [0.4, 0.12], dna: [0.5, 0.12], loch: [0.4, 0.4] }
+export const FACE: Record<Shape, [number, number]> = { universum: [0.4, 0.85], gehirn: [1.15, 0.2], stadt: [0.6, 0.5], baum: [0.4, 0.12], wiese: [0.4, 0.42], lichter: [0.3, 0.3], sterne: [0.5, 0.15] }
 
 /** Tall and wide shapes are drawn a bit smaller, so that they fit on the screen. */
-export const FIT: Record<Shape, number> = { universum: 1, gehirn: 1, platine: 0.86, stadt: 0.88, baum: 0.86, dna: 0.86, loch: 0.95 }
+export const FIT: Record<Shape, number> = { universum: 1, gehirn: 1, stadt: 0.88, baum: 0.86, wiese: 0.95, lichter: 0.95, sterne: 0.8 }
 
 export type V3 = [number, number, number]
 type Rand = () => number
@@ -35,12 +35,14 @@ export interface Layout {
   note(f: number, i: number): V3
   hub(f: number): V3
   lines: Line[]
-  /** Radius of the black sphere in the middle. */
-  hole?: number
 }
 /** Colours without a folder. */
-export const GOLD_LIGHT = -1, ICE = -2
-export const hue = (f: number) => (f === ICE ? 200 : f === GOLD_LIGHT ? 42 : (f * 137.5 + 190) % 360)
+export const GOLD_LIGHT = -1, MOSS = -2
+/** Colours as they grow and as they are dug up: hue and how strong it may be. Neighbours in the list are easy to tell apart. */
+const PIGMENTS: [number, number][] = [[206, 1], [14, 1.15], [104, 0.85], [40, 1.2], [282, 0.65], [170, 0.95], [348, 0.95], [70, 1], [228, 0.8], [26, 1.2], [148, 0.85], [318, 0.6], [88, 0.9], [188, 1]]
+export const hue = (f: number) => (f === MOSS ? 112 : f === GOLD_LIGHT ? 42 : (PIGMENTS[f % PIGMENTS.length][0] + Math.floor(f / PIGMENTS.length) * 9) % 360)
+/** Colour of a folder with this saturation and lightness. */
+export const paint = (f: number, s: number, l: number, a = 1) => `hsl(${hue(f)} ${Math.min(90, s * (f < 0 ? 1 : PIGMENTS[f % PIGMENTS.length][1]))}% ${l}% / ${a})`
 
 const TAU = Math.PI * 2
 const GOLD = Math.PI * (3 - Math.sqrt(5))
@@ -78,10 +80,8 @@ export function along(p: V3[], t: number): V3 {
   const k = (want - sum[i - 1]) / (sum[i] - sum[i - 1] || 1), a = p[i - 1], b = p[i]
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
-const square = (x: number, y: number, z: number, h: number): V3[] => [[x - h, y, z - h], [x + h, y, z - h], [x + h, y, z + h], [x - h, y, z + h], [x - h, y, z - h]]
-
 export function layout(shape: Shape, groups: Group[]): Layout {
-  const l = { universum, gehirn, platine, stadt, baum, dna, loch }[shape](groups)
+  const l = { universum, gehirn, stadt, baum, wiese, lichter, sterne }[shape](groups)
   l.lines.length = Math.min(l.lines.length, MAX_LINES)
   return l
 }
@@ -141,67 +141,6 @@ function gehirn(gs: Group[]): Layout {
     dust: at,
     note: (f, i) => at(f, rng(gs[f].key[i])),
     hub: (f) => brain(sphereDir(f, F)).map((x) => x * 1.14) as V3,
-  }
-}
-
-/** A circuit board: the processor in the middle, every folder a chip wired to it. */
-function platine(gs: Group[]): Layout {
-  const F = gs.length
-  let cols = 3, rows = 1
-  while (cols * rows - 1 < F) { if (cols === rows) cols += 2; else rows += 2 }
-  const s = 2.1 / cols, a = 0.24 * s, cpu = 0.3 * s, top = 0.05
-  const cells: [number, number][] = []
-  for (let z = -(rows - 1) / 2; z <= (rows - 1) / 2; z++) for (let x = -(cols - 1) / 2; x <= (cols - 1) / 2; x++) if (x || z) cells.push([x, z])
-  cells.sort((p, q) => Math.hypot(...p) - Math.hypot(...q) || p[1] - q[1] || p[0] - q[0])
-  const pos = (f: number): [number, number] => [cells[f][0] * s, cells[f][1] * s]
-  const pad = (f: number, i: number): [V3, V3] => {
-    const n = gs[f].key.length, u = ((i + 0.5) / n) * 4, side = Math.floor(u), t = (u - side - 0.5) * 1.8 * a
-    const out = a + s * (n > 16 && i % 2 ? 0.17 : 0.1), [x, z] = pos(f)
-    const turn = (d: number): V3 => side === 0 ? [x + t, 0.02, z - d] : side === 1 ? [x + d, 0.02, z + t] : side === 2 ? [x - t, 0.02, z + d] : [x - d, 0.02, z - t]
-    return [turn(a), turn(out)]
-  }
-  /** Through the lanes between the chips, with the corners cut off as on a real board. */
-  const trace = (f: number): V3[] => {
-    const [cx, cz] = cells[f], [x, z] = pos(f), lane = ((f % 7) - 3) * 0.012 * (3 / Math.max(3, cols)) * 2
-    const dz = cz < 0 ? 1 : cz > 0 ? -1 : f % 2 ? 1 : -1 // towards the middle
-    const near = (cz === 0 ? dz : -dz) * (s / 2) + lane, end = Math.sign(near) * cpu
-    const pts: [number, number][] = [[x, z + dz * a]]
-    if (cx === 0 && Math.abs(cz) <= 1) pts.push([0, end])
-    else {
-      const first = z + dz * (s / 2) + lane, port = Math.max(-0.8, Math.min(0.8, cx * 0.25 + lane * 4)) * cpu
-      pts.push([x, first])
-      if (Math.abs(first - near) > 0.05) { const v = (cx < 0 ? -1 : 1) * (s / 2) + lane; pts.push([v, first], [v, near]) }
-      pts.push([port, near], [port, end])
-    }
-    const cut: V3[] = [[pts[0][0], 0.01, pts[0][1]]]
-    for (let i = 1; i < pts.length - 1; i++) for (const q of [pts[i - 1], pts[i + 1]]) {
-      const dx = q[0] - pts[i][0], dy = q[1] - pts[i][1], len = Math.hypot(dx, dy) || 1, c = Math.min(0.045, len / 2)
-      cut.push([pts[i][0] + (dx / len) * c, 0.01, pts[i][1] + (dy / len) * c])
-    }
-    cut.push([pts[pts.length - 1][0], 0.01, pts[pts.length - 1][1]])
-    return cut
-  }
-  const traces = gs.map((_, f) => trace(f)), w = (cols * s) / 2 + 0.04, d = (rows * s) / 2 + 0.04
-  const lines: Line[] = [
-    { f: ICE, a: 0.22, born: 0, p: [[-w, 0, -d], [w, 0, -d], [w, 0, d], [-w, 0, d], [-w, 0, -d]] },
-    ...[1, 0.62].map((k): Line => ({ f: GOLD_LIGHT, a: 0.8, born: 0, p: square(0, top, 0, cpu * k) })),
-  ]
-  gs.forEach((g, f) => {
-    const born = Math.min(1, ...g.age), [x, z] = pos(f)
-    lines.push({ f, a: 0.55, born, p: traces[f], pulse: 0.22 + (f % 5) * 0.03 }, { f, a: 0.8, born, p: square(x, top, z, a) }, { f, a: 0.35, born, p: square(x, 0, z, a) })
-  })
-  gs.forEach((g, f) => g.key.forEach((_, i) => lines.push({ f, a: 0.6, born: g.age[i], p: pad(f, i) })))
-  return {
-    lines,
-    dust: (f, r) => {
-      const k = r()
-      if (k < 0.3) { const p = along(traces[f], r()); return [p[0] + spread(r, 0.01), p[1], p[2] + spread(r, 0.01)] }
-      const [x, z] = pos(f), snap = (v: number, q: number) => Math.round(v / q) * q
-      if (k < 0.72) return [x + snap(r() * 2 - 1, 0.25) * a * 0.86, top, z + snap(r() * 2 - 1, 0.25) * a * 0.86]
-      return [snap((r() * 2 - 1) * w, 0.05), 0, snap((r() * 2 - 1) * d, 0.05)] // little holes in the board
-    },
-    note: (f, i) => pad(f, i)[1],
-    hub: (f) => { const [x, z] = pos(f); return [x, top + 0.02, z] },
   }
 }
 
@@ -277,40 +216,98 @@ function baum(gs: Group[]): Layout {
   }
 }
 
-/** Two strands around each other. The notes are the steps, sorted by age. */
-function dna(gs: Group[]): Layout {
-  const F = gs.length, rad = 0.36, high = 0.95
-  const strand = (t: number, side: number): V3 => { const a = t * TAU * 2.2 + side * Math.PI; return [Math.cos(a) * rad, (t * 2 - 1) * high, Math.sin(a) * rad] }
-  const mean = (g: Group) => g.age.reduce((a, b) => a + b, 0) / (g.age.length || 1)
-  const order = gs.map((_, f) => f).sort((a, b) => mean(gs[a]) - mean(gs[b]))
-  const t = (g: number) => 0.02 + g * 0.96
-  const lines: Line[] = [0, 1].map((side) => ({ f: ICE, a: 0.6, born: 0, pulse: side ? 0.09 : -0.09, p: Array.from({ length: 73 }, (_, i) => strand(i / 72, side)) }))
-  for (let i = 0; i < 45; i++) lines.push({ f: ICE, a: 0.12, born: 0, p: [strand((i + 0.5) / 45, 0), strand((i + 0.5) / 45, 1)] })
-  gs.forEach((g, f) => g.age.forEach((x) => lines.push({ f, a: 0.7, born: x, p: [strand(t(x), 0), strand(t(x), 1)] })))
+/** A meadow: every folder is a flower, and its notes are the seeds in the head. */
+function wiese(gs: Group[]): Layout {
+  const F = gs.length, y0 = -0.62
+  const plants = gs.map((g, f) => {
+    const r = rng(`blume ${f}`), q = 0.95 * Math.sqrt((f + 0.5) / F), a = f * GOLD + 0.6, x = Math.cos(a) * q, z = Math.sin(a) * q
+    const R = Math.min(0.24, 0.07 + 0.026 * Math.sqrt(g.key.length)), top = y0 + 0.5 + 0.5 * r() + (1 - q) * 0.25, lean = (r() - 0.5) * 0.24
+    const stem = Array.from({ length: 11 }, (_, i): V3 => { const t = i / 10; return [x + lean * t * t, y0 + (top - y0) * t, z + 0.05 * Math.sin(t * 3)] })
+    const head = stem[10], petals = 5 + Math.floor(r() * 4), turn = r() * TAU
+    /** A point of the head, which looks up and a little forward like a bowl. */
+    const at = (rad: number, b: number): V3 => [head[0] + Math.cos(b) * rad, head[1] + rad * 0.34 - Math.sin(b) * rad * 0.35, head[2] + Math.sin(b) * rad]
+    const rim = (k: number) => Array.from({ length: 97 }, (_, i) => { const b = (i / 96) * TAU; return at(R * k * (0.62 + 0.75 * Math.abs(Math.sin((petals * b) / 2 + turn)) ** 0.7), b) })
+    const leaf = (t: number, side: number): V3[] => {
+      const p = along(stem, t), len = 0.13 + r() * 0.08, b = r() * TAU
+      const point = (u: number, w: number): V3 => [p[0] + Math.cos(b) * len * u - Math.sin(b) * w * side, p[1] + len * u * 0.7 - 0.05 * u * u, p[2] + Math.sin(b) * len * u + Math.cos(b) * w * side]
+      return [0, 0.25, 0.5, 0.75, 1].map((u) => point(u, 0.035 * Math.sin(Math.PI * u))).concat([0.75, 0.5, 0.25, 0].map((u) => point(u, -0.035 * Math.sin(Math.PI * u))))
+    }
+    return { R, head, at, rim, stem, leaves: [leaf(0.3, 1), leaf(0.52, -1)] }
+  })
+  const lines: Line[] = []
+  gs.forEach((g, f) => {
+    const p = plants[f], born = Math.min(1, ...g.age)
+    lines.push({ f: MOSS, a: 0.7, born, p: p.stem }, ...p.leaves.map((l): Line => ({ f: MOSS, a: 0.7, born, p: l })))
+  })
+  gs.forEach((g, f) => [1.25, 1.02, 0.6].forEach((k) => lines.push({ f, a: 0.75, born: Math.min(1, ...g.age), p: plants[f].rim(k) })))
+  const grass = rng('gras')
+  for (let i = 0; i < 260; i++) {
+    const q = 1.12 * Math.sqrt(grass()), a = grass() * TAU, x = Math.cos(a) * q, z = Math.sin(a) * q, h = 0.07 + grass() * 0.15, b = (grass() - 0.5) * 0.1
+    lines.push({ f: MOSS, a: 0.32, born: 0, p: [[x, y0, z], [x + b * 0.3, y0 + h * 0.6, z], [x + b, y0 + h, z]] })
+  }
   return {
     lines,
     dust: (f, r) => {
-      if (r() < 0.12) { const a = r() * TAU, q = 0.5 + r() * 0.5; return [Math.cos(a) * q, (r() * 2 - 1) * high, Math.sin(a) * q] }
-      const p = strand(r(), f % 2)
-      return [p[0] + spread(r, 0.05), p[1] + spread(r, 0.05), p[2] + spread(r, 0.05)]
+      const p = plants[f]
+      if (r() < 0.72) return p.at(p.R * 1.25 * Math.sqrt(r()), r() * TAU) // pollen
+      const q = 1.15 * Math.sqrt(r()), a = r() * TAU
+      return [Math.cos(a) * q, y0 + r() * r() * 0.9, Math.sin(a) * q]
     },
-    note: (f, i) => { const g = gs[f], k = 0.15 + 0.7 * rng(g.key[i])(); return along([strand(t(g.age[i]), 0), strand(t(g.age[i]), 1)], k) },
-    hub: (f) => { const k = order.indexOf(f), a = k * GOLD; return [Math.cos(a) * 0.62, ((k + 0.5) / F * 2 - 1) * high * 0.9, Math.sin(a) * 0.62] },
+    note: (f, i) => { const p = plants[f], n = gs[f].key.length; return p.at(p.R * 0.95 * Math.sqrt((i + 0.4) / n), i * GOLD) },
+    hub: (f) => { const p = plants[f]; return [p.head[0], p.head[1] + p.R * 0.6 + 0.09, p.head[2]] },
   }
 }
 
-/** A disc that swirls into the dark. Every folder has its own stream, and the newest notes are nearest. */
-function loch(gs: Group[]): Layout {
-  const F = gs.length
-  const at = (f: number, u: number, rad: number): V3 => { const a = ((f + u) / F) * TAU - 2.2 * Math.log(rad); return [Math.cos(a) * rad, 0, Math.sin(a) * rad] }
+/** Strings of lights from a mast in the middle to the posts around it, as at a garden party. */
+function lichter(gs: Group[]): Layout {
+  const F = gs.length, y0 = -0.62, mast: V3 = [0, 0.62, 0]
+  const ends = gs.map((_, f): V3 => { const a = (f / F) * TAU, q = f % 2 ? 1.08 : 0.9; return [Math.cos(a) * q, f % 2 ? 0.08 : 0.22, Math.sin(a) * q] })
+  const chain = (f: number) => Array.from({ length: 25 }, (_, i): V3 => { const t = i / 24, e = ends[f]; return [e[0] * t, mast[1] + (e[1] - mast[1]) * t - 0.3 * 4 * t * (1 - t) * 0.8, e[2] * t] })
+  const chains = gs.map((_, f) => chain(f))
+  /** The lamps hang from the string by a short wire, and take turns when there are many. */
+  const lamp = (f: number, i: number): [V3, V3] => {
+    const n = gs[f].key.length, p = along(chains[f], 0.14 + (0.82 * (i + 0.5)) / n), long = 0.05 + (n > 14 ? (i % 3) * 0.045 : 0)
+    return [p, [p[0], p[1] - long, p[2]]]
+  }
+  const lines: Line[] = [{ f: GOLD_LIGHT, a: 0.5, born: 0, p: [[0, y0, 0], mast] }]
+  ends.forEach((e) => lines.push({ f: GOLD_LIGHT, a: 0.5, born: 0, p: [[e[0], y0, e[2]], e] }))
+  gs.forEach((g, f) => lines.push({ f, a: 0.7, born: Math.min(1, ...g.age), p: chains[f] }))
+  gs.forEach((g, f) => g.key.forEach((_, i) => lines.push({ f, a: 0.5, born: g.age[i], p: lamp(f, i) })))
   return {
-    hole: 0.2,
-    lines: gs.map((g, f) => ({ f, a: 0.16, born: Math.min(1, ...g.age), pulse: 0.09 + (f % 4) * 0.015, p: Array.from({ length: 41 }, (_, i) => at(f, 0.5, 1.12 * (0.24 / 1.12) ** (i / 40))) })),
+    lines,
     dust: (f, r) => {
-      const rad = r() < 0.16 ? 0.27 + r() * 0.03 : 0.32 + 0.86 * r() ** 1.5, p = at(f, r() * 1.3 - 0.15, rad)
-      return [p[0], spread(r, 0.05 * rad), p[2]]
+      const n = gs[f].key.length, k = r()
+      if (n && k < 0.6) { const [, p] = lamp(f, Math.floor(r() * n)); return [p[0] + spread(r, 0.06), p[1] + spread(r, 0.06), p[2] + spread(r, 0.06)] }
+      const a = r() * TAU, q = 1.1 * Math.sqrt(r())
+      return [Math.cos(a) * q, k < 0.85 ? y0 : y0 + r() * 0.55, Math.sin(a) * q] // the lawn, and a few fireflies
     },
-    note: (f, i) => { const g = gs[f], p = at(f, (i + 0.5) / g.key.length, 1.08 - 0.7 * g.age[i]); return [p[0], spread(rng(g.key[i]), 0.05), p[2]] },
-    hub: (f) => { const p = at(f, 0.5, 1.16); return [p[0], 0.04, p[2]] },
+    note: (f, i) => lamp(f, i)[1],
+    hub: (f) => [ends[f][0] * 1.04, ends[f][1] + 0.09, ends[f][2] * 1.04],
+  }
+}
+
+/** The night sky as a globe: the notes of a folder are joined to a constellation. */
+function sterne(gs: Group[]): Layout {
+  const F = gs.length, wide = Math.min(0.62, 1.35 / Math.sqrt(F))
+  const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+  const stars = gs.map((g, f) => {
+    const d = sphereDir(f, F)
+    return g.key.map((key): V3 => { const r = rng(key), a = r() * TAU, q = wide * Math.sqrt(0.06 + 0.94 * r()); return unit([d[0] + Math.cos(a) * q, d[1] + Math.sin(a) * q * 0.9, d[2] + Math.sin(a * 2 + 1) * q * 0.6]) })
+  })
+  const lines: Line[] = []
+  // Each star is joined to the nearest one that is already part of it.
+  stars.forEach((list, f) => list.forEach((p, i) => {
+    let best = -1, bd = 9
+    for (let j = 0; j < i; j++) { const d = Math.hypot(p[0] - list[j][0], p[1] - list[j][1], p[2] - list[j][2]); if (d < bd) { bd = d; best = j } }
+    if (best >= 0) lines.push({ f, a: 0.6, born: Math.max(gs[f].age[i], gs[f].age[best]), p: [list[best], p] })
+  }))
+  return {
+    lines,
+    dust: (f, r) => {
+      const y = r() * 2 - 1, a = r() * TAU, q = Math.sqrt(1 - y * y), k = 1 + spread(r, 0.12), band = r() < 0.45 // some of it gathers to a milky way
+      return band ? [Math.cos(a) * k, Math.sin(a) * 0.45 * k + spread(r, 0.2), Math.sin(a) * 0.9 * k] : [Math.cos(a) * q * k, y * k, Math.sin(a) * q * k]
+    },
+    note: (f, i) => stars[f][i],
+    hub: (f) => { const d = sphereDir(f, F); return [d[0] * 1.1, d[1] * 1.1 + 0.05, d[2] * 1.1] },
   }
 }

@@ -1,6 +1,6 @@
 # Brain für Obsidian
 
-Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in sieben Formen (Universum, Gehirn, Platine, Stadt, Baum, DNA, Schwarzes Loch), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Claude, Aufgaben, Lernkarten und Fokus-Timer.
+Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in sieben Formen (Universum, Gehirn, Stadt, Baum, Blumenwiese, Lichterkette, Sternbilder), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Aufgaben, Lernkarten und Fokus-Timer.
 
 ## Am iPad installieren
 
@@ -45,7 +45,9 @@ Jedes Heft ist dann ein Stern, und jeder Ordner, der direkt im Vault liegt, beko
 
 Die erste Suche liest alle PDFs einmal durch, das kann bei vielen Heften etwas dauern. Deine Handschrift findet sie mit, ganz ohne Claude: Goodnotes legt den erkannten Text unsichtbar in die PDF. Auch falsch erkannte Buchstaben stören meistens nicht, und die Treffer öffnen gleich die richtige Seite. Skizzen und Formeln findet die Suche kaum, und PDFs ohne erkannten Text nur über den Namen. Claude kann sich alle Seiten ansehen.
 
-## Claude
+## Claude (optional)
+
+Claude in Brain ist aus und taucht erst auf, wenn ein Schlüssel eingetragen ist. Lernkarten und Hefte sortieren gehen auch ohne, über die Claude-App.
 
 Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen → Brain eintragen. Er bleibt auf diesem Gerät und landet nicht im Vault.
 
@@ -57,10 +59,10 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Licht
 
-Am Tag fällt Sonne durchs Fenster, am Abend brennt die Lampe. Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads.
+Am Tag fällt Sonne durchs Fenster, rund um den Sonnenuntergang wird es orange und violett, in der Nacht brennt die Lampe. Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads.
 
-- **Lampe oben rechts antippen:** sofort Tag oder Nacht. Beim nächsten Sonnenauf- oder -untergang übernimmt wieder die Sonne.
-- **Lampe gedrückt halten:** Mit der Sonne, Wie das iPad, Immer Tag oder Immer Nacht.
+- **Lampe oben rechts antippen:** die Sonne geht weiter: Tag, Abendrot, Nacht. Beim nächsten Wechsel zu Tag oder Nacht übernimmt wieder die echte Sonne.
+- **Lampe gedrückt halten:** Mit der Sonne, Wie das iPad, Immer Tag, Immer Abendrot oder Immer Nacht.
 - Unter Einstellungen → Brain lässt sich abschalten, dass auch der Rest von Obsidian diese Farben bekommt.
 
 Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font License, siehe `src/fonts`).
@@ -77,7 +79,7 @@ Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font Lic
 
 ## Lesen
 
-Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch. Das Papier wird mit der Lampe dunkel, oder du wählst es selbst.
+Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch. Das Papier wird mit der Lampe dunkel, oder du wählst es selbst. Zwei Finger oder ein Doppeltipp in die Mitte vergrößern, dann schiebst du die Seite mit einem Finger. Ein Tipp ganz am Rand blättert auch vergrößert weiter.
 
 ## Zentrale: sag, was du brauchst
 
@@ -99,11 +101,11 @@ Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
 |---|---|
 | Universum | die Fächer in Spiralarmen |
 | Gehirn | jedes Fach als Hirnregion |
-| Platine | jedes Fach ein Chip, die Notizen sind seine Lötpunkte |
 | Stadt | jedes Fach ein Viertel, mehr Seiten geben höhere Türme |
 | Baum | jedes Fach ein Ast, der mit jeder Notiz dichter wird |
-| DNA | jede Notiz eine Sprosse, die neuesten oben |
-| Schwarzes Loch | die neuesten Notizen sind der Mitte am nächsten |
+| Blumenwiese | jedes Fach eine Blume, die mit jeder Notiz größer wird |
+| Lichterkette | jedes Fach eine Kette, jede Notiz ein Lämpchen |
+| Sternbilder | jedes Fach ein eigenes Sternbild |
 
 ## Lernen
 

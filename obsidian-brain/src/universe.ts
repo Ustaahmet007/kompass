@@ -2,7 +2,7 @@ import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { light } from './light'
 import { links, noSwipe, notesOf, foldersOf, topFolder } from './data'
 import type BrainPlugin from './main'
-import { FACE, FIT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
+import { FACE, FIT, Layout, SHAPES, Shape, V3, along, layout, paint, rng } from './shapes'
 
 export const VIEW_UNIVERSE = 'brain-universe'
 
@@ -84,10 +84,9 @@ export class Scene {
       c.width = c.height = 32
       const g = c.getContext('2d')!
       const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16)
-      const h = hue(f)
-      const at = (p: number, s: number, l: number, a = 1) => grad.addColorStop(p, `hsl(${h} ${s}% ${l}% / ${a})`)
+      const at = (p: number, s: number, l: number, a = 1) => grad.addColorStop(p, paint(f, s, l, a))
       if (light.night) { grad.addColorStop(0, '#fff8e6'); at(0.17, 50, 72); at(0.42, 40, 54, 0.24); at(1, 40, 50, 0) }
-      else { at(0, 44, 36); at(0.26, 44, 40, 0.95); at(0.36, 44, 50, 0.26); at(0.6, 44, 56, 0.12); at(1, 44, 60, 0) }
+      else { at(0, 34, 38); at(0.26, 34, 42, 0.95); at(0.36, 32, 54, 0.2); at(0.6, 30, 60, 0.08); at(1, 30, 64, 0) }
       g.fillStyle = grad
       g.fillRect(0, 0, 32, 32)
       this.sprites.set(key, c)
@@ -133,20 +132,13 @@ export class Scene {
     const unit = Math.max(0.55, Math.min(1.6, R / 330)) * o.size
     const now = performance.now(), here = ease === 1 ? 1 : Math.max(0, Math.min(1, (now - this.since - 500) / 900))
     if (this.form && here) this.wires(g, see, here * o.bright, unit, now / 1000)
-    const stars = (front?: boolean) => {
-      for (const p of this.pts) {
-        if (!live(p) || (front !== undefined && p.sz > 0 !== front)) continue
-        const depth = 0.55 + 0.45 * Math.max(-1, Math.min(1, p.sz))
-        const s = p.r * unit * (3.4 / (3.4 - p.sz)) * (p.kind === 'dust' ? 3.2 : 4.6)
-        g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? 0.75 : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1) * (this.glow && !this.glow.has(p.file?.path ?? '') ? 0.45 : 1)
-        g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
-      }
+    for (const p of this.pts) {
+      if (!live(p)) continue
+      const depth = 0.55 + 0.45 * Math.max(-1, Math.min(1, p.sz))
+      const s = p.r * unit * (3.4 / (3.4 - p.sz)) * (p.kind === 'dust' ? 3.2 : 4.6)
+      g.globalAlpha = Math.min(1, depth * o.bright * (p.kind === 'dust' ? (light.night ? 0.75 : 0.5) : 1)) * (this.focus >= 0 && p.f !== this.focus ? 0.12 : 1) * (this.glow && !this.glow.has(p.file?.path ?? '') ? 0.45 : 1)
+      g.drawImage(this.sprite(p.f), p.sx - s, p.sy - s, s * 2, s * 2)
     }
-    if (this.form?.hole && here) {
-      stars(false)
-      this.hole(g, see, this.form.hole, this.form.hole * R, here)
-      stars(true)
-    } else stars()
     g.globalCompositeOperation = 'source-over'
     const taken = [...(o.avoid ?? [])]
     if (this.glow) this.rings(g, taken)
@@ -166,7 +158,7 @@ export class Scene {
       if (`${l.f} ${l.a}` !== key) {
         if (key) g.stroke()
         key = `${l.f} ${l.a}`
-        g.strokeStyle = light.night ? `hsl(${hue(l.f)} 34% 60%)` : `hsl(${hue(l.f)} 34% 44%)`
+        g.strokeStyle = light.night ? paint(l.f, 34, 60) : paint(l.f, 28, 42)
         g.globalAlpha = Math.min(1, l.a * bright) * dim * (this.focus >= 0 && l.f !== this.focus ? 0.15 : 1)
         g.beginPath()
       }
@@ -182,56 +174,11 @@ export class Scene {
       }
     })
   }
-  /** The rim shines in the colours of the streams that end there, each on its own side. */
-  private hole(g: CanvasRenderingContext2D, see: (a: V3) => V3, size: number, r: number, bright: number) {
-    const [x, y] = see([0, 0, 0]), TAU = Math.PI * 2, F = this.folders.length
-    const ends = this.folders.map((_, f) => {
-      const a = ((f + 0.5) / F) * TAU - 2.2 * Math.log(size * 1.2), [sx, sy] = see([Math.cos(a) * size * 1.2, 0, Math.sin(a) * size * 1.2])
-      return { h: hue(f), at: (Math.atan2(sy - y, sx - x) / TAU + 1) % 1 }
-    }).sort((a, b) => a.at - b.at)
-    const ring = (bright: number) => {
-      const c = g.createConicGradient(0, x, y), last = ends[ends.length - 1], gap = ends[0].at + 1 - last.at
-      const col = (h: number) => `hsl(${h} ${light.night ? 60 : 40}% ${bright}%)`
-      // Where the circle closes, both sides need the same colour.
-      const seam = gap && (1 - last.at) / gap < 0.5 ? last.h : ends[0].h
-      c.addColorStop(0, col(seam))
-      for (const e of ends) c.addColorStop(e.at, col(e.h))
-      c.addColorStop(1, col(seam))
-      return c
-    }
-    // A soft glow in thin rings, as a gradient can't change its colour and fade at the same time.
-    g.strokeStyle = ring(light.night ? 58 : 52)
-    const n = 32, wide = r * 0.8
-    g.lineWidth = (wide / n) * 2 // every ring covers half of the next, so no gaps can be seen
-    for (let i = 0; i < n; i++) {
-      g.globalAlpha = bright * 0.26 * (1 - i / n) ** 2.2
-      g.beginPath()
-      g.arc(x, y, r + (i + 0.5) * (wide / n), 0, TAU)
-      g.stroke()
-    }
-    g.globalCompositeOperation = 'source-over'
-    g.globalAlpha = bright
-    const dark = g.createRadialGradient(x, y, 0, x, y, r)
-    dark.addColorStop(0.55, light.night ? '#0c100d' : '#27322b')
-    dark.addColorStop(1, light.night ? '#171e18' : '#3a473e')
-    g.fillStyle = dark
-    g.beginPath()
-    g.arc(x, y, r, 0, TAU)
-    g.fill()
-    g.globalCompositeOperation = light.night ? 'lighter' : 'multiply'
-    g.strokeStyle = ring(light.night ? 76 : 40)
-    g.lineWidth = Math.max(1, r * 0.035)
-    g.globalAlpha = bright * 0.85
-    g.beginPath()
-    g.arc(x, y, r, 0, TAU)
-    g.stroke()
-  }
-
   private rings(g: CanvasRenderingContext2D, taken: Box[]) {
     g.textAlign = 'center'
     g.globalAlpha = 1
     for (const p of this.pts) if (p.file && this.glow!.has(p.file.path)) {
-      g.strokeStyle = light.night ? `hsl(${hue(p.f)} 60% 74%)` : `hsl(${hue(p.f)} 45% 38%)`
+      g.strokeStyle = light.night ? paint(p.f, 56, 74) : paint(p.f, 36, 36)
       g.lineWidth = 1.5
       g.beginPath()
       g.arc(p.sx, p.sy, 13, 0, 7)
@@ -269,7 +216,7 @@ export class Scene {
     const max = this.focus >= 0 ? 60 : Math.min(70, 14 * this.zoom * this.zoom)
     if (notes) for (const p of front) if (p.kind === 'note' && n < max && p.sz > -0.2) {
       g.globalAlpha = Math.max(0.3, 0.55 + p.sz * 0.35)
-      if (put(p, '14px "Brain Sans", "Avenir Next", sans-serif', light.night ? `hsl(${hue(p.f)} 40% 82%)` : `hsl(${hue(p.f)} 45% 28%)`, 17)) n++
+      if (put(p, '14px "Brain Sans", "Avenir Next", sans-serif', light.night ? paint(p.f, 40, 82) : paint(p.f, 36, 27), 17)) n++
     }
   }
   hit(x: number, y: number, r = 26) {

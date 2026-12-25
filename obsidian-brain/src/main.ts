@@ -70,7 +70,7 @@ export default class BrainPlugin extends Plugin {
   async onload() {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
     this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus }, routine: { ...d.routine, ...saved.routine }, reading: { ...d.reading, ...saved.reading }, light: { ...d.light, ...saved.light } }
-    if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
+    if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = saved.universe?.shape ? 'lichter' : d.universe.shape
     if (!PLAN.startsWith('%%') && this.settings.given !== PLAN) {
       // A newer timetable replaces the older one, but not what someone changed by hand.
       const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean), next = lines(PLAN)
@@ -89,7 +89,7 @@ export default class BrainPlugin extends Plugin {
     this.pdf = new PdfIndex(this.app, `${this.home}/pdf-index.json`)
 
     applyLight(this)
-    this.register(() => document.body.removeClass('brain-look', 'brain-tag', 'brain-nacht'))
+    this.register(() => document.body.removeClass('brain-look', 'brain-tag', 'brain-nacht', 'brain-abend'))
     const again = () => applyLight(this)
     this.registerInterval(window.setInterval(again, 30000))
     this.registerDomEvent(document, 'visibilitychange', again)
@@ -308,7 +308,7 @@ export default class BrainPlugin extends Plugin {
   more(): [string, string, () => unknown][] {
     return [
       ['orbit', 'Universum 3D', () => this.universe()],
-      ...(Object.keys(ROOMS) as Room[]).filter((r) => !MAIN.includes(r)).map((r): [string, string, () => unknown] => [ROOMS[r][1], ROOMS[r][0], () => this.show(r)]),
+      ...(Object.keys(ROOMS) as Room[]).filter((r) => !MAIN.includes(r) && (r !== 'claude' || getKey(this.app))).map((r): [string, string, () => unknown] => [ROOMS[r][1], ROOMS[r][0], () => this.show(r)]),
       ['notebook-pen', 'Tagebuch', () => this.diary()],
       ['folder-input', 'Hefte sortieren', () => this.sort()],
       ['folder-plus', 'Fächer anlegen', () => this.setup()],
@@ -385,6 +385,16 @@ class BrainSettings extends PluginSettingTab {
     const { containerEl: el, brain: p } = this
     const s = p.settings
     el.empty()
+    new Setting(el).setName('Stundenplan').setDesc('Eine Stunde pro Zeile, das Fach heißt wie sein Ordner. Zum Beispiel: Mo 08:00-08:50 Mathe')
+      .addTextArea((t) => { t.inputEl.addClass('brain-plan'); t.setValue(s.plan).onChange(async (v) => { s.plan = v; await p.saveSettings() }) })
+    new Setting(el).setName('Licht').setDesc('Mit der Sonne: Der Ort kommt aus der Zeitzone des iPads. Die Lampe oben rechts schaltet jederzeit um.')
+      .addDropdown((d) => { for (const k of Object.keys(LIGHTS) as Mode[]) d.addOption(k, LIGHTS[k][0]); d.setValue(s.light.mode).onChange((v) => setMode(p, v as Mode)) })
+    new Setting(el).setName('Brains Farben für ganz Obsidian').setDesc('Sonst sehen nur Brains eigene Seiten so aus.')
+      .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; applyLight(p); await p.saveSettings() }))
+    new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
+    new Setting(el).setName('Update einspielen').setDesc(`Du hast Brain ${p.manifest.version}. Neue Versionen kommen als Datei „Brain-Update". Notizen und Einstellungen bleiben.`)
+      .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFiles(el, '.json,application/json', ([f]) => void p.update(f), false)))
+    new Setting(el).setName('Claude in Brain').setDesc('Kostet extra und ist aus. Erst mit einem Schlüssel taucht Claude unter „Mehr" auf.').setHeading()
     new Setting(el).setName('Claude-API-Schlüssel')
       .setDesc('Von platform.claude.com. Bleibt nur auf diesem Gerät. Wird nach Verbrauch abgerechnet, getrennt vom Claude-Abo.')
       .addText((t) => { t.inputEl.type = 'password'; t.setPlaceholder('sk-ant-…').setValue(getKey(this.app)).onChange((v) => setKey(this.app, v.trim())) })
@@ -393,16 +403,7 @@ class BrainSettings extends PluginSettingTab {
       d.setValue(s.model).onChange(async (v) => { s.model = v; await p.saveSettings() })
     })
     const used = s.usage.month === iso().slice(0, 7) ? s.usage.usd : 0
-    new Setting(el).setName('Stundenplan').setDesc('Eine Stunde pro Zeile, das Fach heißt wie sein Ordner. Zum Beispiel: Mo 08:00-08:50 Mathe')
-      .addTextArea((t) => { t.inputEl.addClass('brain-plan'); t.setValue(s.plan).onChange(async (v) => { s.plan = v; await p.saveSettings() }) })
     new Setting(el).setName('Monatslimit in Dollar').setDesc(`Diesen Monat ungefähr ${used.toFixed(2)} $ verbraucht. Beim Limit stoppt Claude.`)
       .addText((t) => t.setValue(String(s.budget)).onChange(async (v) => { const n = Number(v.replace(',', '.')); if (n >= 0 && v.trim()) { s.budget = n; await p.saveSettings() } }))
-    new Setting(el).setName('Licht').setDesc('Mit der Sonne: Der Ort kommt aus der Zeitzone des iPads. Die Lampe oben rechts schaltet jederzeit um.')
-      .addDropdown((d) => { for (const k of Object.keys(LIGHTS) as Mode[]) d.addOption(k, LIGHTS[k][0]); d.setValue(s.light.mode).onChange((v) => setMode(p, v as Mode)) })
-    new Setting(el).setName('Brains Farben für ganz Obsidian').setDesc('Sonst sehen nur Brains eigene Seiten so aus.')
-      .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; applyLight(p); await p.saveSettings() }))
-    new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
-    new Setting(el).setName('Update einspielen').setDesc(`Du hast Brain ${p.manifest.version}. Neue Versionen kommen als Datei „Brain-Update". Notizen und Einstellungen bleiben.`)
-      .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFiles(el, '.json,application/json', ([f]) => void p.update(f), false)))
   }
 }
