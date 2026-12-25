@@ -322,13 +322,12 @@ function drag(e: HTMLElement, grid: HTMLElement, cols: HTMLElement[], drop: (day
   const over = (x: number) => cols.find((c) => { const b = c.getBoundingClientRect(); return x >= b.left && x <= b.right })
   const end = () => { from = null; moving = false; e.removeClass('moving'); e.style.transform = ''; cols.forEach((c) => c.removeClass('over')); grid.removeClass('drags') }
   e.addClass('free')
-  e.onpointerdown = (v) => { if (!from) { from = { x: v.clientX, y: v.clientY, id: v.pointerId }; e.setPointerCapture(v.pointerId) } }
+  e.onpointerdown = (v) => { if (!from) { from = { x: v.clientX, y: v.clientY, id: v.pointerId }; e.setPointerCapture(v.pointerId); grid.addClass('drags') } }
   e.onpointermove = (v) => {
     if (!from || v.pointerId !== from.id) return
     const dx = v.clientX - from.x, dy = v.clientY - from.y
     if (!moving && Math.hypot(dx, dy) < 8) return
     moving = true
-    grid.addClass('drags')
     e.addClass('moving')
     e.style.transform = `translate(${dx}px, ${dy}px)`
     const c = over(v.clientX)

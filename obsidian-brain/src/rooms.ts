@@ -91,7 +91,7 @@ export class RoomView extends ItemView {
       check()
     }, 1500, true)
     const check = () => {
-      if (!this.contentEl.isShown() || this.asked || this.practising || this.sky?.flying || this.sky?.pinching || (this.room === 'mitschriften' && this.query)) return
+      if (!this.contentEl.isShown() || this.asked || this.practising || this.sky?.flying || this.sky?.pinching || (this.room === 'mitschriften' && this.query) || this.contentEl.querySelector('.drags')) return
       if (!(this.stale || this.day !== iso() || (this.room === 'zentrale' && this.moment !== this.lesson()))) return
       // Don't redraw under someone who is typing; the next check catches up.
       const at = document.activeElement
@@ -738,7 +738,8 @@ export class RoomView extends ItemView {
     const next = () => {
       stage.empty()
       const c: Card | undefined = queue.shift()
-      if (!c) this.practising = false
+      // A redraw that was waiting must not wipe away the end right after it appears.
+      if (!c) { const { run } = this; window.setTimeout(() => { if (run === this.run) this.practising = false }, 5000) }
       if (!c) return void stage.createDiv({ cls: 'brain-empty', text: all.length ? 'Für heute fertig.' : 'Noch keine Karten. Tipp oben auf einen Test, dort macht dir Claude welche.' })
       stage.createDiv({ cls: 'brain-dim', text: `${c.file.basename}, noch ${queue.length + 1}` })
       const q = stage.createDiv('face')

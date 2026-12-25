@@ -852,8 +852,14 @@ const parts = {
     assert((await pg.evaluate((d) => app.vault.adapter.read(`Physik/Lernkarten Physik Schularbeit ${d}.md`), iso(5))).endsWith('\n\nWas ist Resonanz? :: Mitschwingen bei der Eigenfrequenz\nFormel für T? :: $T = 1/f$\n'))
     assert((await text()).includes('4 Karten in Physik'))
     await pg.click('button:has-text("Alle üben")')
-    for (let i = 0; i < 4; i++) { await pg.click('text=Antwort zeigen'); await pg.click('text=Gewusst') }
-    await pg.waitForSelector('.brain-flash:has-text("Für heute fertig.")')
+    for (let i = 0; i < 4; i++) {
+      if (i === 3) { await pg.evaluate(() => void app.vault.create('Physik/Nebenbei.md', 'neu')); await pause(1800) } // a change while practising
+      await pg.click('text=Antwort zeigen'); await pg.click('text=Gewusst')
+    }
+    await pause(300)
+    await pg.evaluate(() => app.workspace.trigger('layout-change'))
+    await pause(700)
+    assert(await pg.isVisible('.brain-flash:has-text("Für heute fertig.")'))
     ok('Lernkarten kommen über die Claude-App, doppelte bleiben weg')
   },
 
@@ -987,17 +993,27 @@ const parts = {
     assert.equal(await pg.locator('.col').count(), 7)
     assert((await text('2027-01-14')).includes('HÜ Mathe Nr. 5'), await text('2027-01-14'))
     assert((await text('2027-01-15')).includes('Training'))
+    // Friday has training already, so the workout goes somewhere else, also on the highest level.
+    const kraft = await pg.evaluate(async () => { const r = brain.settings.routine; r.level = 4; r.weeks['2027-01-18'] = [{ act: 'kraft', day: '2027-01-22', min: 20 }]; return 1 })
+    await pg.click('[aria-label="Woche danach"]')
+    await pg.waitForSelector('.col[data-day="2027-01-18"] .item')
+    assert(kraft && !(await text('2027-01-22')).includes('Calisthenics') && (await pg.textContent('.brain-days')).includes('Calisthenics'))
+    await pg.evaluate(() => { const r = brain.settings.routine; r.level = 1; delete r.weeks['2027-01-18'] })
+    await pg.click('[aria-label="Woche davor"]')
+    await pg.waitForSelector('.col[data-day="2027-01-11"] .item')
     // Nothing that takes effort on the long day.
     assert(!/Calisthenics|Schach|Zeichnen/.test(await text('2027-01-12')))
     await shot('tag-woche')
-    const pull = async (from, to) => {
+    const pull = async (from, to, during) => {
       const a = await from.boundingBox(), b = await to.boundingBox(), y = a.y + a.height / 2, x0 = a.x + a.width / 2, x1 = b.x + b.width / 2
       await touch('touchStart', [[x0, y]])
-      for (let i = 1; i <= 10; i++) await touch('touchMove', [[x0 + ((x1 - x0) * i) / 10, y]])
+      for (let i = 1; i <= 10; i++) { await touch('touchMove', [[x0 + ((x1 - x0) * i) / 10, y]]); if (i === 5) await during?.() }
       await touch('touchEnd', [])
       await pause(700)
     }
-    await pull(col('2027-01-14').locator('.item:has-text("HÜ Mathe")'), col('2027-01-13'))
+    // Something changes in the notes while the finger is down.
+    await pull(col('2027-01-14').locator('.item:has-text("HÜ Mathe")'), col('2027-01-13'), async () => { await pg.evaluate(async () => { await app.vault.process(app.vault.getAbstractFileByPath('Aufgaben.md'), (d) => d + '- [ ] Nebenbei\n') }); await pause(500) })
+    await pg.waitForSelector('.col[data-day="2027-01-13"] .item:has-text("HÜ Mathe")')
     assert((await text('2027-01-13')).includes('HÜ Mathe Nr. 5') && !(await text('2027-01-14')).includes('HÜ Mathe'))
     // Not later than it is due.
     await pull(col('2027-01-13').locator('.item:has-text("HÜ Mathe")'), col('2027-01-16'))

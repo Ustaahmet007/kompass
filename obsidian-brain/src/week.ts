@@ -115,7 +115,8 @@ export function workDay(r: Routine, t: Task, today = iso()) {
 }
 
 // ---------- the week ----------
-export interface Room { cap: number; load: number; long: boolean; free: boolean }
+export interface Room { cap: number; load: number; long: boolean; free: boolean; /** There is a workout already. */ sport?: boolean }
+const SPORT = /^(sport|bsp\w*|turnen|training|pe|gym)$/i, WORKOUT = 'kraft'
 const heavy = (d: Room) => d.load >= d.cap * 0.75
 /** How many things fit next to school and learning, however full the day is. */
 const limit = (d: Room) => (heavy(d) ? 1 : d.long ? 2 : 3)
@@ -128,7 +129,7 @@ export function arrange(r: Routine, monday: string, today: string, rooms: Map<st
   const acts = new Map(r.acts.map((a) => [a.id, a])), old = (r.weeks[monday] ?? []).filter((b) => all.includes(b.day))
   const out = old.filter((b) => b.done || (b.pin && b.day >= today && acts.has(b.act)))
   const on = (d: string) => out.filter((b) => b.day === d)
-  const fits = (a: Act, d: string) => days.includes(d) && !on(d).some((b) => b.act === a.id) && on(d).length < limit(rooms.get(d)!) && (a.easy || !(rooms.get(d)!.long || heavy(rooms.get(d)!)))
+  const fits = (a: Act, d: string) => days.includes(d) && !on(d).some((b) => b.act === a.id) && on(d).length < limit(rooms.get(d)!) && !(a.id === WORKOUT && rooms.get(d)!.sport) && (a.easy || !(rooms.get(d)!.long || heavy(rooms.get(d)!)))
   // Whoever starts in the middle of a week isn't behind already.
   const begun = Math.max(0, all.indexOf(r.since)), part = (7 - begun) / 7
   const want = new Map(r.acts.map((a) => [a.id, Math.ceil(timesOf(a, r.level) * part - 0.001) - out.filter((b) => b.act === a.id).length]))
@@ -164,7 +165,7 @@ export async function planWeek(plugin: BrainPlugin, monday: string, now = new Da
     const rooms = new Map(calendar(plugin, tasks, exams, ahead, now).map((c, i): [string, Room] => {
       const d = addDays(now, i), day = iso(d)
       const more = learn.filter((t) => onDay(t) === day && !/alles wiederholen/.test(t.text)).reduce((n, t) => n + (lineMinutes(t) || 20), 0)
-      return [day, { cap: c.cap, load: c.load + more, long: endOf(plugin, d) > 16 * 60, free: !slotsOn(plugin, d).length }]
+      return [day, { cap: c.cap, load: c.load + more, long: endOf(plugin, d) > 16 * 60, free: !slotsOn(plugin, d).length, sport: [...slotsOn(plugin, d), ...fixedOn(plugin, d)].some((s) => SPORT.test(s.subject)) }]
     }))
     const next = arrange(r, monday, today, rooms)
     if (JSON.stringify(next) !== JSON.stringify(r.weeks[monday])) { r.weeks[monday] = next; await plugin.saveSettings() }

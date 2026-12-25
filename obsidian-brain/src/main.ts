@@ -35,6 +35,8 @@ interface Settings {
   lessons: Lesson[]
   /** The timetable, one lesson per line. */
   plan: string
+  /** The timetable that came with the last update. */
+  given: string
   /** For each test the notes that don't belong to it. */
   /** What is on each test, by its name and day. */
   content: Record<string, Content>
@@ -46,7 +48,7 @@ interface Settings {
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
-  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
+  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', given: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
 })
 
 /** pack.mjs can put a timetable, fixed dates and holidays here, in a file for one person only. */
@@ -65,7 +67,13 @@ export default class BrainPlugin extends Plugin {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
     this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus }, routine: { ...d.routine, ...saved.routine }, reading: { ...d.reading, ...saved.reading } }
     if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
-    if (!this.settings.plan && !PLAN.startsWith('%%')) { this.settings.plan = PLAN; await this.saveSettings() }
+    if (!PLAN.startsWith('%%') && this.settings.given !== PLAN) {
+      // A newer timetable replaces the older one, but not what someone changed by hand.
+      const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean), next = lines(PLAN)
+      if (lines(this.settings.plan).every((l) => next.includes(l))) this.settings.plan = PLAN
+      this.settings.given = PLAN
+      await this.saveSettings()
+    }
     const own = this.settings.routine
     if (!saved.routine) {
       if (!FIXED.startsWith('%%')) own.fixed = FIXED
