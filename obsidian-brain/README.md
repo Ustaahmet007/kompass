@@ -55,6 +55,18 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 - Handgeschriebene PDFs schaut sich Claude als Bilder an, höchstens 30 Seiten pro Frage. Mit Opus kostet das ungefähr einen Cent pro Seite.
 - Voreingestellt ist Opus. Anthropic bewahrt Anfragen daran 30 Tage auf. Sonnet kostet die Hälfte, Haiku noch viel weniger.
 
+## Mein Tag: Routine, Woche, Jahr
+
+- **Heute:** Gruppen wie „Morgen" bestehen aus einzelnen Schritten zum Abhaken. Dazu kommen Wasser und das, was heute dran ist. Unter **Anpassen** änderst du alles.
+- **Stufen:** Es fängt klein an. Nach 7 guten Tagen von 10 fragt Brain, ob mehr dazukommen soll, und nach einer schlechten Woche, ob weniger besser ist. Ein guter Tag heißt 70 %.
+- **Kopf leeren:** ein Gedanke pro Zeile, Brain macht daraus Hausübungen, Tests und Aufgaben.
+- **Woche:** Brain verteilt die Freizeit um Schule, Hausübungen und Lernpläne herum und plant bei jeder Änderung neu. Was du selbst verschiebst, bleibt dort.
+- **Jahr:** ein Kästchen pro Tag, je heller, desto mehr geschafft.
+
+## Lesen
+
+Bücher sind PDFs im Ordner `Bücher`. Du blätterst mit dem Finger, Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch.
+
 ## Zentrale: sag, was du brauchst
 
 Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stundenplan, und du antwortest in einem Satz. Die Galaxie dreht sich dann, bis der richtige Stern vorne ist, zoomt hinein, und die Datei geht auf. Ein Tipp kürzt den Flug ab. Mit zwei Fingern zoomst du auch selbst hinein, der runde Knopf rechts oben zeigt wieder alles. Das geht ohne Claude und kostet nichts.

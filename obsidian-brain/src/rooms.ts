@@ -10,29 +10,34 @@ import { TaskModal, lineInput, taskForm } from './form'
 import { Hit, search } from './search'
 import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
 import { preview, writeOn } from './ink'
+import { Reader, booksOf, drawShelf } from './book'
+import { Tab, drawDay } from './day'
+import { isFree, planWeek, mondayOf, slotsOn, tally } from './week'
 import { Sky, fitCanvas, shapePicker } from './universe'
 import type BrainPlugin from './main'
 
 export const VIEW_ROOM = 'brain-room'
 export const ROOMS = {
   zentrale: ['Zentrale', 'aperture'],
-  mitschriften: ['Mitschriften', 'book-open'],
+  tag: ['Mein Tag', 'circle-check-big'],
+  mitschriften: ['Mitschriften', 'notebook-pen'],
   aufgaben: ['Aufgaben', 'list-checks'],
   lernen: ['Lernen', 'graduation-cap'],
   claude: ['Claude', 'sparkles'],
+  lesen: ['Lesen', 'book-open'],
   projekte: ['Projekt-Labor', 'flask-conical'],
   fokus: ['Fokus', 'timer'],
 } as const
 export type Room = keyof typeof ROOMS
 /** The rooms for every day. The others are under "Mehr". */
-export const MAIN: Room[] = ['zentrale', 'mitschriften', 'aufgaben', 'lernen', 'claude']
+export const MAIN: Room[] = ['zentrale', 'tag', 'mitschriften', 'aufgaben', 'lernen', 'claude']
 /** Rooms that have become part of another one. Old tabs still ask for them. */
 const MOVED: Record<string, Room> = { recherche: 'mitschriften', karten: 'lernen' }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Rooms that show what is in the notes and so change with them. */
-const LIVE: Room[] = ['zentrale', 'mitschriften', 'projekte', 'aufgaben', 'lernen']
+const LIVE: Room[] = ['zentrale', 'tag', 'mitschriften', 'projekte', 'aufgaben', 'lernen']
 
 export class RoomView extends ItemView {
   private room: Room = 'zentrale'
@@ -56,6 +61,11 @@ export class RoomView extends ItemView {
   private sky: Sky | null = null
   private moment = ''
   private asked = false
+  /** What "Mein Tag" shows, and the book that lies open. */
+  private tab: Tab = 'heute'
+  private week = 0
+  private reading: TFile | null = null
+  private reader: Reader | null = null
   navigation = true
 
   constructor(leaf: WorkspaceLeaf, private plugin: BrainPlugin) { super(leaf) }
@@ -104,6 +114,8 @@ export class RoomView extends ItemView {
   }
   async onClose() { this.stop() }
   private stop() {
+    this.reader?.close()
+    this.reader = null
     this.sky?.stop()
     cancelAnimationFrame(this.raf)
     window.clearInterval(this.tick)
@@ -131,7 +143,7 @@ export class RoomView extends ItemView {
       if (on) window.setTimeout(() => { nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2 })
     }
     // Tapping a room again leads back to its first page.
-    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; this.sky?.whole(0); void this.go(r) })
+    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; this.reading = null; this.tab = 'heute'; this.week = 0; this.sky?.whole(0); void this.go(r) })
     const extra = !MAIN.includes(this.room)
     tab(extra ? ROOMS[this.room][1] : 'ellipsis', extra ? ROOMS[this.room][0] : 'Mehr', extra, (e) => {
       const m = new Menu()
@@ -139,7 +151,7 @@ export class RoomView extends ItemView {
       m.showAtMouseEvent(e)
     })
     this.asked = this.practising = false
-    el.removeClass('asked', 'flying', 'forms')
+    el.removeClass('asked', 'flying', 'forms', 'reads')
     el.toggleClass('home', this.room === 'zentrale')
     if (this.room !== 'zentrale') this.sky?.whole(0)
     this.body = el.createDiv(`brain-body room-${this.room}`)
@@ -175,20 +187,23 @@ export class RoomView extends ItemView {
       window.setTimeout(() => { if (run === this.run) this.draw(true) }, 700)
     }
     const name = row.createEl('a', { text: t.text || 'Ohne Text' })
-    name.onclick = () => {
-      // A step of a study plan opens what has to be learnt.
-      const f = isPlanNote(t.file) && t.link ? this.app.metadataCache.getFirstLinkpathDest(t.link.path, t.file.path) : null
-      if (f?.extension === INK_EXT) void this.plugin.openInk(f, t.link!.page)
-      else if (f) this.show(f, f.extension === 'pdf' ? t.link!.page : undefined)
-      else this.show(t.file, t.line)
-    }
+    name.onclick = () => this.openTask(t)
     if (t.due) row.createSpan({ cls: `when${daysUntil(t.due) < 0 ? ' late' : ''}`, text: relDays(daysUntil(t.due)) })
+  }
+  private openTask(t: Task) {
+    // A step of a study plan opens what has to be learnt.
+    const f = isPlanNote(t.file) && t.link ? this.app.metadataCache.getFirstLinkpathDest(t.link.path, t.file.path) : null
+    if (f?.extension === INK_EXT) void this.plugin.openInk(f, t.link!.page)
+    else if (f) this.show(f, f.extension === 'pdf' ? t.link!.page : undefined)
+    else this.show(t.file, t.line)
   }
 
   // ---------- Zentrale ----------
   private slots() { return readPlan(this.plugin.settings.plan) }
+  /** The same, but in the holidays there are no lessons. */
+  private now() { return isFree(this.plugin.settings.routine, iso()) ? [] : this.slots() }
   /** Changes when a lesson begins or ends, or the part of the day. */
-  private lesson() { const m = moment(this.slots(), [], []); return m.say }
+  private lesson() { const m = moment(this.now(), [], []); return m.say }
   /** Opens a note by flying to its star first. */
   private async fly(f: TFile, at?: number) {
     const { run } = this
@@ -211,9 +226,10 @@ export class RoomView extends ItemView {
     this.sky.show(this.contentEl, files, links(app))
     this.sky.home()
     await plugin.keepPlans()
+    await planWeek(plugin, mondayOf(new Date()))
     const tasks = await openTasks(app)
     if (run !== this.run) return
-    const now = moment(plan, all, tasks), b = this.body
+    const now = moment(this.now(), all, tasks), b = this.body
 
     if (!all.length) {
       const s = b.createDiv('brain-start')
@@ -232,6 +248,7 @@ export class RoomView extends ItemView {
     const last = now.subject && lastTime(app, now.subject)
     if (last) chip('history', `Letztes Mal in ${now.subject}`, () => this.fly(last))
     if (learn) chip('graduation-cap', 'Für den Test lernen', () => this.learn(now.exam!), now.subject ? '' : 'main')
+    chip('circle-check-big', `Mein Tag: ${tally(plugin.settings.routine).p} %`, () => this.go('tag'))
     chip('shapes', 'Form', () => this.forms())
     const box = hero.createDiv('brain-answer')
     this.reset = () => { this.contentEl.removeClass('forms'); b.find('.brain-forms')?.remove(); box.empty(); line.value = ''; this.asked = false; this.contentEl.removeClass('asked'); this.sky?.home() }
@@ -274,11 +291,11 @@ export class RoomView extends ItemView {
   /** The lessons that are still to come today, otherwise those of the next school day. */
   private lessons(deck: HTMLElement, plan: ReturnType<typeof readPlan>, all: string[]) {
     const d = new Date(), min = d.getHours() * 60 + d.getMinutes()
-    let list = plan.filter((s) => s.day === d.getDay() && s.to > min), name = 'Heute'
-    for (let i = 1; !list.length && i < 8; i++) {
+    let list = slotsOn(this.plugin, d).filter((s) => s.to > min), name = 'Heute'
+    for (let i = 1; !list.length && i < 22; i++) {
       const day = addDays(d, i)
-      list = plan.filter((s) => s.day === day.getDay())
-      name = i === 1 ? 'Morgen' : day.toLocaleDateString('de-AT', { weekday: 'long' })
+      list = slotsOn(this.plugin, day)
+      name = i === 1 ? 'Morgen' : day.toLocaleDateString('de-AT', i < 7 ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'numeric' })
     }
     const c = this.card(deck, list.length ? name : 'Stundenplan', list.length ? `bis ${clock(Math.max(...list.map((s) => s.to)))}` : '', () => void this.go('mitschriften'))
     if (!list.length) return void c.createDiv({ cls: 'brain-dim', text: 'Trag deinen Stundenplan ein: Zahnrad → Brain → Stundenplan.' })
@@ -356,6 +373,27 @@ export class RoomView extends ItemView {
     if (list.length > 5 || (asked && !list.length)) row.createEl('button', { text: list.length ? `Alle ${list.length} zeigen` : 'In allen Mitschriften suchen' }).onclick = () => { this.query = asked; this.subject = asked ? null : subject; void this.go('mitschriften') }
     if (asked && getKey(this.app)) row.createEl('button', { text: 'Claude fragen' }).onclick = () => { void this.go('claude'); void plugin.talk.send(asked) }
     if (top.length || subject) this.sky?.look(subject, top.map((t) => t.f))
+  }
+
+  // ---------- Mein Tag and Lesen ----------
+  private tag(run: number) {
+    return drawDay({
+      body: this.body, plugin: this.plugin, tab: this.tab, week: this.week, current: () => run === this.run,
+      redraw: () => { if (run === this.run) this.draw(true) },
+      go: (tab, week = 0) => { this.tab = tab; this.week = week; this.draw() },
+      openTask: (t) => this.openTask(t),
+    })
+  }
+  private async lesen(run: number) {
+    const { plugin, reading } = this
+    if (reading && this.app.vault.getAbstractFileByPath(reading.path) === reading) {
+      this.contentEl.addClass('reads')
+      this.reader = new Reader(this.body, plugin, reading, () => { this.reading = null; this.draw() })
+      return this.reader.open()
+    }
+    const min = Math.round((plugin.settings.reading.log[iso()] ?? 0) / 60)
+    this.title('Lesen', booksOf(plugin).length ? `Heute ${plural(min, 'Minute', 'Minuten')} gelesen. Tipp ein Buch an, du machst dort weiter, wo du warst.` : 'Leg Bücher als PDF ins Regal. Freie Klassiker auf Deutsch gibt es zum Beispiel bei Project Gutenberg.')
+    drawShelf(this.body, plugin, () => run === this.run, (f) => { this.reading = f; this.draw() }, () => { if (run === this.run) this.draw() })
   }
 
   // ---------- Mitschriften ----------

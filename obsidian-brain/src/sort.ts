@@ -1,6 +1,7 @@
 import { Modal, Notice, Setting, TFile, TFolder } from 'obsidian'
 import { cleanName, ensureFolder, filesOf, freePath } from './data'
 import { subjects as subjectsOf } from './lessons'
+import { SHELF } from './book'
 import type BrainPlugin from './main'
 
 /** How many letters two texts share at the start. */
@@ -35,7 +36,7 @@ export class SortModal extends Modal {
 
   onOpen() {
     const { app, plugin: p, contentEl: el } = this
-    const files = filesOf(app).filter((f) => f.extension === 'pdf').sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }))
+    const files = filesOf(app).filter((f) => f.extension === 'pdf' && !f.path.startsWith(`${SHELF}/`)).sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }))
     this.titleEl.setText('Hefte sortieren')
     el.empty()
     el.createEl('p', { text: 'Claude sagt dir in der Claude-App, welche PDF in welches Fach gehört. Dafür brauchst du keinen API-Schlüssel, und es kostet nichts extra.' })

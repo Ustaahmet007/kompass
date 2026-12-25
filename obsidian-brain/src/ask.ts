@@ -4,7 +4,7 @@ import { Task, addDays, daysUntil, isExam, INK_EXT, iso, notesOf, pad, relDays }
 import { Slot, dayOf, lessonAt, nextLesson, subjectOf } from './lessons'
 import { subjectIn, understand } from './when'
 
-export type Goal = 'aufgaben' | 'lernen' | 'fokus' | 'projekte' | 'claude' | 'mitschriften' | 'universum' | 'tagebuch' | 'faecher' | 'sortieren' | 'sichern' | 'hinzufuegen' | 'test'
+export type Goal = 'aufgaben' | 'lernen' | 'fokus' | 'projekte' | 'claude' | 'mitschriften' | 'universum' | 'tagebuch' | 'faecher' | 'sortieren' | 'sichern' | 'hinzufuegen' | 'test' | 'tag' | 'lesen'
 export type Wish =
   | { kind: 'go'; to: Goal }
   | { kind: 'write'; subject: string | null }
@@ -18,6 +18,7 @@ const DAYS = ['sonntag', 'montag', 'dienstag', 'mittwoch', 'donnerstag', 'freita
 const GOALS: [Goal, string][] = [
   ['test', '(?:neuer?n?\\s+)?(?:test|schularbeit|prüfung)?\\s*-?(?:termin\\s+)?(?:eintragen|insert|add)|(?:add|insert)\\s+(?:a\\s+)?(?:test|exam)\\s*-?(?:termin)?|test\\s*-?termin'],
   ['hinzufuegen', '(?:(?:neue\\s+)?(?:dateien?|pdfs?|foto|fotos)\\s+)?hinzufügen|(?:add|import)(?:\\s+(?:a\\s+)?(?:new\\s+)?(?:files?|pdfs?|photos?))?'],
+  ['tag', '(?:mein\\s+)?tag|routine|woche|(?:my\\s+)?(?:day|week)|kopf leeren'], ['lesen', 'lesen|buch|bücher|read|books?'],
   ['aufgaben', 'aufgaben?|hausübungen|hausaufgaben|hüs?|to-?dos?|homework'], ['lernen', 'lernen|lernkarten|karten|tests?|study'], ['fokus', 'fokus|timer|focus'], ['projekte', 'projekte?|projekt-labor'],
   ['claude', 'claude|chat'], ['mitschriften', 'mitschriften|notizen|notes|hefte'], ['universum', 'universum|galaxie|galaxy'], ['tagebuch', 'tagebuch|diary'], ['faecher', 'fächer anlegen'], ['sortieren', 'hefte sortieren|sortieren'], ['sichern', 'alles sichern|backup|sichern'],
 ]

@@ -3,7 +3,8 @@ import { Modal, Notice, TFile, setIcon } from 'obsidian'
 import { INK_EXT, chooseFiles, cleanName, ensureFolder, freePath, iso } from './data'
 import { clock, notesFor, when } from './ask'
 import { addTo, inkFrom, noteOn } from './ink'
-import { lessonAt, nameFor, niceDay, readPlan, subjectTiles, subjects, tint, topicOf } from './lessons'
+import { lessonAt, nameFor, niceDay, subjectTiles, subjects, tint, topicOf } from './lessons'
+import { slotsOn } from './week'
 import type BrainPlugin from './main'
 
 const isImage = (f: File) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name)
@@ -47,7 +48,7 @@ export class AddModal extends Modal {
     const { app, plugin } = this, el = this.contentEl, all = subjects(app)
     el.empty()
     if (!all.length) return this.place('')
-    const slot = lessonAt(readPlan(plugin.settings.plan)), now = all.find((s) => s.toLowerCase() === slot?.subject.toLowerCase())
+    const slot = lessonAt(slotsOn(plugin, new Date())), now = all.find((s) => s.toLowerCase() === slot?.subject.toLowerCase())
     this.titleEl.setText(now ? `Ist das für ${now}?` : 'Für welches Fach?')
     subjectTiles(el, plugin, now ? { subject: now, title: `Ja, für ${now}`, why: `laut Stundenplan bis ${clock(slot!.to)}` } : null, 'Nein, für ein anderes Fach', (s) => this.place(s))
   }

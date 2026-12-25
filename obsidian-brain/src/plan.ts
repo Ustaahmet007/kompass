@@ -3,6 +3,7 @@ import { App, FuzzySuggestModal, Modal, TFile, setIcon } from 'obsidian'
 import { INK_EXT, Task, addDays, appendTo, chooseFiles, cleanName, daysUntil, isExam, iso, notesOf, openTasks, parseIso, relDays } from './data'
 import { importFiles } from './add'
 import { notesFor } from './ask'
+import { endOf, workDay } from './week'
 import { badge, niceDay, readPlan, subjects, tint, topicOf } from './lessons'
 import { subjectIn } from './when'
 import type BrainPlugin from './main'
@@ -113,10 +114,10 @@ function finished(lines: string[]) {
 }
 
 /** How much time each day has, and what already takes some of it. */
-function calendar(plugin: BrainPlugin, tasks: Task[], exams: Task[], length: number, now = new Date()): Day[] {
+export function calendar(plugin: BrainPlugin, tasks: Task[], exams: Task[], length: number, now = new Date()): Day[] {
   const slots = readPlan(plugin.settings.plan)
   const days = Array.from({ length }, (_, i): Day => {
-    const d = addDays(now, i), end = Math.max(0, ...slots.filter((s) => s.day === d.getDay()).map((s) => s.to))
+    const d = addDays(now, i), end = endOf(plugin, d)
     const weekend = d.getDay() % 6 === 0
     let cap = weekend || (slots.length && !end) ? 90 : end > 16 * 60 ? 40 : 60
     const why = !weekend && end > 16 * 60 ? ['lange Schule'] : []
@@ -124,7 +125,7 @@ function calendar(plugin: BrainPlugin, tasks: Task[], exams: Task[], length: num
     return { cap, load: 0, why }
   })
   for (const t of tasks) if (!isExam(t) && t.due && !isPlanNote(t.file)) {
-    const d = Math.max(0, daysUntil(t.due) - 1) // homework is done the day before
+    const d = daysUntil(workDay(plugin.settings.routine, t))
     if (days[d]) { days[d].load += HOMEWORK; days[d].why.push(t.text) }
   }
   for (const t of exams) {

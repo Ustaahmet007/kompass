@@ -6,9 +6,11 @@ import { TaskModal } from './form'
 import { AddModal } from './add'
 import { InkSettings, InkView, VIEW_INK, inkDefaults, inkView, newInk, writeOn } from './ink'
 import { Content, replan } from './plan'
-import { Lesson, SubjectModal, file as fileNote, lessonAt, readPlan, subjects, topicOf } from './lessons'
+import { Lesson, SubjectModal, file as fileNote, lessonAt, subjects, topicOf } from './lessons'
 import { MAIN, ROOMS, Room, RoomView, VIEW_ROOM } from './rooms'
 import { PdfIndex } from './pdf'
+import { Reading, readingDefaults } from './book'
+import { Routine, routineDefaults, slotsOn } from './week'
 import { SortModal } from './sort'
 import { SHAPES } from './shapes'
 import { UniverseSettings, UniverseView, VIEW_UNIVERSE } from './universe'
@@ -36,17 +38,19 @@ interface Settings {
   /** For each test the notes that don't belong to it. */
   /** What is on each test, by its name and day. */
   content: Record<string, Content>
+  routine: Routine
+  reading: Reading
   /** The day of the last backup. */
   backup: string
 }
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
-  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, backup: '',
+  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
 })
 
-/** pack.mjs can put a timetable here, in a file for one person only. */
-const PLAN = '%%PLAN%%'
+/** pack.mjs can put a timetable, fixed dates and holidays here, in a file for one person only. */
+const PLAN = '%%PLAN%%', FIXED = '%%FIXED%%', FREE = '%%FREE%%'
 
 /** Everything a version consists of. */
 const PARTS = ['main.js', 'styles.css', 'manifest.json']
@@ -59,9 +63,15 @@ export default class BrainPlugin extends Plugin {
 
   async onload() {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
-    this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus } }
+    this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus }, routine: { ...d.routine, ...saved.routine }, reading: { ...d.reading, ...saved.reading } }
     if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
     if (!this.settings.plan && !PLAN.startsWith('%%')) { this.settings.plan = PLAN; await this.saveSettings() }
+    const own = this.settings.routine
+    if (!saved.routine) {
+      if (!FIXED.startsWith('%%')) own.fixed = FIXED
+      if (!FREE.startsWith('%%')) own.free = FREE
+      if (own.fixed || own.free) await this.saveSettings()
+    }
     this.pdf = new PdfIndex(this.app, `${this.home}/pdf-index.json`)
 
     this.applyLook()
@@ -114,6 +124,8 @@ export default class BrainPlugin extends Plugin {
       if (!(f instanceof TFile)) return
       const known = Object.values(this.settings.content).flatMap((c) => c.files).filter((x) => x.path === old)
       if (known.length) { known.forEach((x) => { x.path = f.path }); void this.saveSettings() }
+      const { books } = this.settings.reading
+      if (books[old]) { books[f.path] = books[old]; delete books[old]; void this.saveSettings() }
       if (f.extension === 'md' || f.extension === INK_EXT) return
       this.pdf.moved(old, f.path)
       this.moves.push([old, f.path])
@@ -247,7 +259,7 @@ export default class BrainPlugin extends Plugin {
     const all = subjects(this.app)
     if (!all.length) return void (await newInk(this, ''))
     if (subject) return void (await newInk(this, subject, true))
-    const planned = lessonAt(readPlan(this.settings.plan))?.subject.toLowerCase()
+    const planned = lessonAt(slotsOn(this, new Date()))?.subject.toLowerCase()
     const now = all.find((s) => s.toLowerCase() === planned)
     if (!now) return new SubjectModal(this, 'Welches Fach?', (s) => void newInk(this, s, true)).open()
     const fresh = await newInk(this, now, true)
@@ -312,6 +324,7 @@ class SideView extends ItemView {
     item('pencil', 'Mitschreiben', () => p.ink())
     item('file-plus', 'Datei hinzufügen', () => p.add())
     item('graduation-cap', 'Test eintragen', () => p.exam())
+    item('brain-circuit', 'Kopf leeren', () => p.show('tag'))
     item('list-plus', 'Hausübung eintragen', () => new TaskModal(p.app, p, '').open())
     el.createDiv({ cls: 'brain-label', text: 'Räume' })
     for (const r of MAIN) item(ROOMS[r][1], ROOMS[r][0], () => p.show(r))

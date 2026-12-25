@@ -935,6 +935,184 @@ const parts = {
     ok('Versäumtes rückt nach, nach dem Test bleibt nichts Offenes übrig')
   },
 
+  async tag({ pg, ok, shot, cmd, pause, touch }) {
+    const clock = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } } }, t)
+    await pg.evaluate(async () => { for (const s of ['Mathe', 'Physik', 'HWE']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) } })
+    await clock('2027-01-11T07:20') // a Monday
+    await pg.evaluate(() => {
+      brain.settings.plan = 'Mo 08:00-08:50 HWE\nMo 08:55-13:00 Mathe\nDi 08:00-18:00 Physik\nMi 08:00-17:00 HWE\nDo 08:00-15:00 Mathe\nFr 08:00-12:30 Physik'
+      Object.assign(brain.settings.routine, { fixed: 'Fr 13:30-14:20 Training', since: '2027-01-04', level: 1, days: {}, weeks: {} })
+    })
+    await cmd('raum-tag')
+    await pg.waitForSelector('.brain-item')
+    const pct = async () => parseInt(await pg.textContent('.hero .dial b')), step = (t) => pg.click(`.step:has-text("${t}")`)
+    assert.equal(await pct(), 0)
+    assert.equal(await pg.locator('.step').count(), 2) // only the smallest steps at first
+    await step('Glas Wasser')
+    const one = await pct()
+    assert(one > 0)
+    await step('Gesicht waschen')
+    assert(await pg.isVisible('.group.full'))
+    for (let i = 0; i < 4; i++) await pg.click('[aria-label="Ein Glas mehr"]')
+    assert((await pg.textContent('.water')).includes('4 von 4'))
+    for (const b of await pg.locator('.brain-item .tick').all()) await b.click()
+    assert.equal(await pct(), 100)
+    await shot('tag-heute')
+    await cmd('raum-aufgaben'); await cmd('raum-tag')
+    await pg.waitForSelector('.brain-item')
+    assert.equal(await pct(), 100)
+    ok('Routine abhaken, Wasser zählen, es bleibt gespeichert')
+
+    // Kopf leeren
+    await pg.fill('.dump textarea', 'HÜ Mathe Nr. 5 bis Freitag\nOma anrufen morgen\n\n- Physik Test am 20.1.\nSchuhe putzen')
+    await pg.click('.dump button')
+    assert.equal(await pg.locator('.brain-thought').count(), 4)
+    await shot('kopf-leeren')
+    await pg.click('.brain-thought:has-text("Schuhe") [aria-label="Weglassen"]')
+    await pg.click('.modal button:has-text("Alle 3 eintragen")')
+    await pg.waitForSelector('.modal:has-text("Was kommt dran?")').catch(() => pg.waitForSelector('.modal .brain-topics'))
+    await pg.fill('.brain-topics', 'Wellen, Optik, Doppler, Resonanz')
+    await pg.click('.modal button:has-text("Lernplan machen")')
+    await pg.waitForSelector('.brain-day')
+    await pg.click('.modal button:has-text("Passt")')
+    const list = await pg.evaluate(() => app.vault.adapter.read('Aufgaben.md'))
+    assert(list.includes('HÜ Mathe Nr. 5 📅 2027-01-15') && list.includes('Oma anrufen 📅 2027-01-12') && list.includes('Physik Test #test 📅 2027-01-20') && !list.includes('Schuhe'), list)
+    ok('Kopf leeren sortiert in Hausübung, Aufgabe und Test')
+
+    // Week
+    await pause(600)
+    await pg.click('.brain-switch button:has-text("Woche")')
+    await pg.waitForSelector('.brain-days .item')
+    const col = (d) => pg.locator(`.col[data-day="${d}"]`), text = (d) => col(d).textContent()
+    assert.equal(await pg.locator('.col').count(), 7)
+    assert((await text('2027-01-14')).includes('HÜ Mathe Nr. 5'), await text('2027-01-14'))
+    assert((await text('2027-01-15')).includes('Training'))
+    // Nothing that takes effort on the long day.
+    assert(!/Calisthenics|Schach|Zeichnen/.test(await text('2027-01-12')))
+    await shot('tag-woche')
+    const pull = async (from, to) => {
+      const a = await from.boundingBox(), b = await to.boundingBox(), y = a.y + a.height / 2, x0 = a.x + a.width / 2, x1 = b.x + b.width / 2
+      await touch('touchStart', [[x0, y]])
+      for (let i = 1; i <= 10; i++) await touch('touchMove', [[x0 + ((x1 - x0) * i) / 10, y]])
+      await touch('touchEnd', [])
+      await pause(700)
+    }
+    await pull(col('2027-01-14').locator('.item:has-text("HÜ Mathe")'), col('2027-01-13'))
+    assert((await text('2027-01-13')).includes('HÜ Mathe Nr. 5') && !(await text('2027-01-14')).includes('HÜ Mathe'))
+    // Not later than it is due.
+    await pull(col('2027-01-13').locator('.item:has-text("HÜ Mathe")'), col('2027-01-16'))
+    assert((await text('2027-01-13')).includes('HÜ Mathe Nr. 5'))
+    const pinned = await pg.evaluate(() => { const b = brain.settings.routine.weeks['2027-01-11'].find((x) => !x.done); return b && { ...b } })
+    const free = ['2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16', '2027-01-17'].find((d) => d !== pinned.day)
+    const name = await pg.evaluate((id) => brain.settings.routine.acts.find((a) => a.id === id).name, pinned.act)
+    const taken = await pg.evaluate(([id]) => brain.settings.routine.weeks['2027-01-11'].filter((b) => b.act === id).map((b) => b.day), [pinned.act])
+    const goal = ['2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16', '2027-01-17'].find((d) => !taken.includes(d)) ?? free
+    await pull(col(pinned.day).locator(`.item:has-text("${name}")`), col(goal))
+    assert((await text(goal)).includes(name))
+    // It stays there when everything else moves.
+    await pg.evaluate(async () => { await app.vault.process(app.vault.getAbstractFileByPath('Aufgaben.md'), (d) => d + ['12', '13', '14', '15', '16', '17'].map((x) => `- [ ] HÜ HWE Blatt ${x} 📅 2027-01-${x}\n- [ ] HÜ Physik Blatt ${x} 📅 2027-01-${x}\n- [ ] HÜ Mathe Blatt ${x} 📅 2027-01-${x}\n`).join('')) })
+    await pause(800)
+    await cmd('raum-aufgaben'); await cmd('raum-tag'); await pg.click('.brain-switch button:has-text("Woche")'); await pause(500)
+    assert((await text(goal)).includes(name))
+    const each = await pg.evaluate(() => { const n = {}; for (const b of brain.settings.routine.weeks['2027-01-11']) if (!b.done) n[b.day] = (n[b.day] ?? 0) + 1; return n })
+    assert(Object.values(each).every((n) => n <= 2), JSON.stringify(each)) // one, and the one that was put there
+    await pg.click('[aria-label="Woche danach"]')
+    await pg.waitForSelector('.col[data-day="2027-01-18"] .item')
+    assert((await text('2027-01-20')).includes('Physik Test'))
+    ok('die Woche plant um Schule und Hausübungen herum, Verschobenes bleibt')
+
+    // Levels, holidays, year
+    await pg.evaluate(() => { const r = brain.settings.routine; for (let i = 4; i < 11; i++) r.days[`2027-01-${String(i).padStart(2, '0')}`] = { d: ['m0', 'm1'], w: 4, p: 90, g: ['morgen'] } })
+    await pg.click('.brain-switch button:has-text("Heute")')
+    await pg.waitForSelector('.brain-start')
+    assert((await pg.textContent('.group .flame')).includes('8'))
+    await pg.click('button:has-text("Auf Stufe 2")')
+    await pause(400)
+    assert((await pg.textContent('.hero')).includes('Stufe 2') && (await pg.textContent('.brain-cols')).includes('Bett machen'))
+    await pg.click('.brain-switch button:has-text("Jahr")')
+    await pause(300)
+    assert((await pg.textContent('.brain-stats')).includes('Tage'))
+    await shot('tag-jahr')
+    await pg.click('.brain-switch button:has-text("Heute")')
+    await pg.click('.hero button:has-text("Anpassen")')
+    await pause(300)
+    await shot('routine')
+    await pg.locator('.brain-routine .brain-card').first().locator('button:has-text("+ Schritt")').click()
+    await pg.locator('.brain-routine .brain-card').first().locator('[aria-label="Schritt"]').last().fill('Fenster auf')
+    await pg.locator('.brain-routine textarea').last().fill('11.1.2027 bis 15.1.2027')
+    await pg.click('.brain-routine button:has-text("Fertig")')
+    await pause(600)
+    assert((await pg.textContent('.brain-cols')).includes('Fenster auf') && (await pg.textContent('.hero')).includes('Ferien') && (await pg.textContent('.brain-cols')).includes('keine Schule'))
+    await cmd('raum-zentrale')
+    assert(!/HWE/.test(await pg.textContent('.brain-hero h1')))
+    assert((await pg.textContent('.brain-chips')).includes('Mein Tag'))
+    ok('Stufen, Serie, Jahr, eigene Schritte und Ferien')
+  },
+
+  async buch({ pg, ok, shot, cmd, pause, touch }) {
+    await cmd('raum-lesen')
+    const page = (n) => `Das ist Seite ${n} des Buches`, buch = Buffer.from(notebook(...Array.from({ length: 24 }, (_, i) => page(i + 1))), 'base64')
+    const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('.book.new')])
+    await chooser.setFiles({ name: 'Die Verwandlung.pdf', mimeType: 'application/pdf', buffer: buch })
+    await pg.waitForSelector('.book:has-text("Verwandlung") img')
+    await shot('regal')
+    await pg.click('.book:has-text("Verwandlung")')
+    const seite = () => pg.textContent('.bookfoot .brain-dim'), da = (t) => pg.waitForFunction((t) => document.querySelector('.bookfoot .brain-dim')?.textContent === t && !document.querySelector('.brain-book .leaf'), t)
+    await da('1 / 24')
+    const s = await pg.locator('.brain-stage').boundingBox(), y = s.y + s.height / 2, x = (k) => s.x + s.width * k
+    assert(await pg.locator('.brain-book.two').count())
+    await pg.mouse.click(x(0.9), y)
+    await pg.waitForSelector('.brain-book .leaf')
+    await da('2–3 / 24')
+    // Under the finger, and let go too early
+    await touch('touchStart', [[x(0.85), y]])
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', [[x(0.85 - i * 0.05), y]]); await pause(30) }
+    await pause(300)
+    await shot('blaettern')
+    assert(await pg.locator('.brain-book .leaf').count())
+    for (let i = 8; i >= 1; i--) { await touch('touchMove', [[x(0.85 - i * 0.05), y]]); await pause(20) }
+    await touch('touchEnd', [])
+    await da('2–3 / 24')
+    // All the way, and back again
+    await touch('touchStart', [[x(0.9), y]])
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [[x(0.9 - i * 0.07), y]]); await pause(15) }
+    await touch('touchEnd', [])
+    await da('4–5 / 24')
+    await pg.keyboard.press('ArrowLeft')
+    await da('2–3 / 24')
+    for (let i = 0; i < 6; i++) await pg.mouse.click(x(0.95), y) // impatient tapping
+    await pause(1500)
+    assert.equal(await pg.locator('.brain-book .leaf').count(), 0)
+    await pg.locator('.bookfoot input').fill('24')
+    await da('24 / 24')
+    await pg.mouse.click(x(0.95), y)
+    await pause(400)
+    assert.equal(await seite(), '24 / 24')
+    ok('blättern mit Tipp, Finger, Tasten und Regler')
+
+    await pg.locator('.bookfoot input').fill('9')
+    await da('8–9 / 24')
+    await pg.click('[aria-label="Gedanke notieren"]')
+    await pg.fill('.modal textarea', 'Gregor wacht als Käfer auf.')
+    await pg.click('.modal button:has-text("Merken")')
+    await pause(300)
+    assert((await pg.evaluate(() => app.vault.adapter.read('Bücher/Die Verwandlung Gedanken.md'))).includes('#page=9|S. 9]]: Gregor'))
+    await pg.click('[aria-label="Zum Regal"]')
+    assert((await pg.textContent('.book:has-text("Verwandlung")')).includes('Seite 9 von 24'))
+    await pg.evaluate(() => { const v = Date.now(); brain.settings.reading.log = {}; const d = new Date(v), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; brain.settings.reading.log[k] = 1200 })
+    // On end in portrait it shows one page, and enough reading ticks off the day.
+    await pg.evaluate(() => window.resizeTo(820, 1180))
+    await pg.click('.book:has-text("Verwandlung")')
+    await da('9 / 24')
+    assert.equal(await pg.locator('.brain-book.two').count(), 0)
+    await pg.keyboard.press('ArrowRight')
+    await da('10 / 24')
+    await shot('buch-hoch')
+    await pause(5500)
+    assert(await pg.evaluate(() => Object.values(brain.settings.routine.weeks).flat().some((b) => b.act === 'buch' && b.done)))
+    ok('Gedanke, Lesezeichen, Hochformat, und Lesen hakt sich selbst ab')
+  },
+
   async hinzu({ pg, ok, shot, cmd, pause, pen }) {
     const clock = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } } }, t)
     await pg.evaluate(async () => { for (const s of ['Physik', 'Labor', 'Mathe']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) } })
