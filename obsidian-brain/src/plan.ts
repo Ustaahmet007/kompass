@@ -3,7 +3,7 @@ import { App, FuzzySuggestModal, Modal, TFile, setIcon } from 'obsidian'
 import { INK_EXT, Task, addDays, appendTo, chooseFiles, cleanName, daysUntil, isExam, iso, notesOf, openTasks, parseIso, relDays } from './data'
 import { importFiles } from './add'
 import { notesFor } from './ask'
-import { endOf, workDay } from './week'
+import { endOf, taskMinutes, workDay } from './week'
 import { badge, niceDay, readPlan, subjects, tint, topicOf } from './lessons'
 import { subjectIn } from './when'
 import type BrainPlugin from './main'
@@ -41,7 +41,7 @@ async function countPages(plugin: BrainPlugin, f: TFile) {
 
 // ---------- spreading ----------
 /** Minutes: a page to learn, a topic without notes, the evening before a test, and one homework. */
-const PAGE = 4, TOPIC = 20, REVIEW = 30, HOMEWORK = 25
+const PAGE = 4, TOPIC = 20, REVIEW = 30
 /** One page, or one topic if there is no file. */
 export interface Unit { path: string | null; name: string; page: number; of: number; min: number }
 export interface Want { key: string; due: number; units: Unit[] }
@@ -126,7 +126,7 @@ export function calendar(plugin: BrainPlugin, tasks: Task[], exams: Task[], leng
   })
   for (const t of tasks) if (!isExam(t) && t.due && !isPlanNote(t.file)) {
     const d = daysUntil(workDay(plugin.settings.routine, t))
-    if (days[d]) { days[d].load += HOMEWORK; days[d].why.push(t.text) }
+    if (days[d]) { days[d].load += taskMinutes(plugin, t); days[d].why.push(t.text) }
   }
   for (const t of exams) {
     const d = daysUntil(t.due!) - 1

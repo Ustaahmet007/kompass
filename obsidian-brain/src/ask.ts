@@ -80,7 +80,7 @@ export function lastTime(app: App, subject: string | null) {
   return list.find((f) => f.extension === INK_EXT && when(f) < iso()) ?? list.find((f) => f.extension !== INK_EXT && /mitschrift/i.test(f.basename)) ?? list.find((f) => f.extension !== INK_EXT) ?? list[0]
 }
 
-export const clock = (min: number) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`
+export const clock = (min: number) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`
 /** What this moment is about. `subject` is the lesson that is on or comes next. */
 export interface Moment { say: string; ask: string; subject: string | null; now: boolean; exam: Task | null }
 export function moment(plan: Slot[], all: string[], tasks: Task[], now = new Date()): Moment {

@@ -30,6 +30,8 @@ interface Settings {
   chat: { role: 'user' | 'assistant'; text: string; done?: string[] }[]
   recent: string[]
   cards: Record<string, { box: number; due: string }>
+  /** Flashcards known on this day, and how many someone wanted on top. */
+  known: { day: string; n: number; more: number }
   focus: { end: number; min: number; log: Record<string, number> }
   /** The PDFs in the order of the last copied list, and the last moves as new and old path. */
   sort: { list: string[]; undo: [string, string][] }
@@ -50,7 +52,7 @@ interface Settings {
 const defaults = (): Settings => ({
   model: DEFAULT_MODEL, budget: 5, startup: true, look: true, light: lightDefaults(), usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
-  ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', given: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
+  ink: inkDefaults(), chat: [], recent: [], cards: {}, known: { day: '', n: 0, more: 0 }, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', given: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
 })
 
 /** pack.mjs can put a timetable, fixed dates and holidays here, in a file for one person only. */
@@ -76,6 +78,8 @@ export default class BrainPlugin extends Plugin {
       this.settings.given = PLAN
       await this.saveSettings()
     }
+    // Paper that was picked by hand stays, white was only the default.
+    if (saved.reading && saved.reading.auto === undefined) this.settings.reading.auto = saved.reading.paper === 'hell'
     const own = this.settings.routine
     if (!saved.routine) {
       if (!FIXED.startsWith('%%')) own.fixed = FIXED

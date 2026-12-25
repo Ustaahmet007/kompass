@@ -2,6 +2,7 @@
 import { Menu, Modal, Notice, TFile, setIcon } from 'obsidian'
 import { appendTo, chooseFiles, ensureFolder, filesOf, freePath, iso, noSwipe } from './data'
 import { readToday } from './day'
+import { light } from './light'
 import { openPdf, pdfPage } from './pdf'
 import type BrainPlugin from './main'
 
@@ -12,10 +13,13 @@ export interface Reading {
   /** Seconds read on each day. */
   log: Record<string, number>
   paper: Paper
+  /** The paper follows the lamp. */
+  auto: boolean
 }
 const PAPERS = { hell: ['Hell', 'sun'], sepia: ['Sepia', 'sunset'], nacht: ['Nacht', 'moon'] } as const
 type Paper = keyof typeof PAPERS
-export const readingDefaults = (): Reading => ({ books: {}, log: {}, paper: 'hell' })
+export const readingDefaults = (): Reading => ({ books: {}, log: {}, paper: 'hell', auto: true })
+const paperOf = ({ auto, paper }: Reading): Paper => (auto ? (light.night ? 'nacht' : 'hell') : paper)
 export const booksOf = (plugin: BrainPlugin) => {
   const { books } = plugin.settings.reading
   return filesOf(plugin.app).filter((f) => f.extension === 'pdf' && f.path.startsWith(`${SHELF}/`))
@@ -153,13 +157,24 @@ export class Reader {
     tool('arrow-left', 'Zum Regal', this.back)
     top.createEl('b', { cls: 'brain-grow name', text: file.basename })
     tool('message-square-plus', 'Gedanke notieren', () => new ThoughtModal(plugin, file, this.page).open())
-    const paper = tool(PAPERS[s.paper][1], 'Papier', (e) => {
-      const m = new Menu()
-      for (const p of Object.keys(PAPERS) as Paper[]) m.addItem((i) => i.setTitle(PAPERS[p][0]).setIcon(PAPERS[p][1]).setChecked(p === s.paper).onClick(() => { s.paper = p; this.stage.dataset.paper = p; setIcon(paper, PAPERS[p][1]); this.cache.clear(); void this.settle(); void plugin.saveSettings() }))
+    const paper = tool('lamp', 'Papier', (e) => {
+      const m = new Menu(), pick = (auto: boolean, p: Paper) => () => { s.auto = auto; s.paper = p; show(); void plugin.saveSettings() }
+      m.addItem((i) => i.setTitle('Wie die Lampe').setIcon('lamp').setChecked(s.auto).onClick(pick(true, 'hell')))
+      for (const p of Object.keys(PAPERS) as Paper[]) m.addItem((i) => i.setTitle(PAPERS[p][0]).setIcon(PAPERS[p][1]).setChecked(!s.auto && p === s.paper).onClick(pick(false, p)))
       m.showAtMouseEvent(e)
     })
+    const show = () => {
+      const p = paperOf(s)
+      setIcon(paper, s.auto ? 'lamp' : PAPERS[p][1])
+      if (this.stage.dataset.paper === p) return
+      this.stage.dataset.paper = p
+      this.cache.clear()
+      if (this.sides.length) void this.settle()
+    }
+    window.addEventListener('brain-light', show)
+    this.off.push(() => window.removeEventListener('brain-light', show))
     this.stage = noSwipe(host.createDiv('brain-stage'))
-    this.stage.dataset.paper = s.paper
+    show()
     this.book = this.stage.createDiv('brain-book')
     const wait = this.stage.createDiv({ cls: 'brain-dim wait', text: 'Ich schlage das Buch auf …' })
     try { this.doc = await openPdf(plugin.app, file) } catch (e) {
@@ -218,7 +233,7 @@ export class Reader {
     let c = this.cache.get(n)
     if (!c) {
       const k = Math.min(2, window.devicePixelRatio || 1)
-      c = pdfPage(this.doc, n, this.w * k, this.h * k).then((p) => onPaper(p, this.plugin.settings.reading.paper))
+      c = pdfPage(this.doc, n, this.w * k, this.h * k).then((p) => onPaper(p, paperOf(this.plugin.settings.reading)))
       c.catch(() => this.cache.delete(n))
       this.cache.set(n, c)
     }
@@ -306,7 +321,7 @@ export class Reader {
     ctx.clearRect(0, 0, l.el.width, l.el.height)
     ctx.setTransform(k * side, 0, 0, k, (l.mx + (two ? w : 0)) * k, l.my * k)
     const page = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }], len = Math.hypot(c.x - p.x, c.y - p.y)
-    const paper = { hell: '#fffefb', sepia: '#f3e4c6', nacht: '#17181c' }[this.plugin.settings.reading.paper]
+    const paper = { hell: '#fffefb', sepia: '#f3e4c6', nacht: '#17181c' }[paperOf(this.plugin.settings.reading)]
     const path = (q: Pt[]) => { ctx.beginPath(); q.forEach((x, i) => (i ? ctx.lineTo(x.x, x.y) : ctx.moveTo(x.x, x.y))); ctx.closePath() }
     const print = (img: HTMLCanvasElement | null, flip: boolean) => {
       ctx.fillStyle = paper

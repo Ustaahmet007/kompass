@@ -71,12 +71,13 @@ Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font Lic
 - **Stufen:** Es fängt klein an. Nach 7 guten Tagen von 10 fragt Brain, ob mehr dazukommen soll, und nach einer schlechten Woche, ob weniger besser ist. Ein guter Tag heißt 70 %.
 - **Aufgabe:** Mit **+ Aufgabe** trägst du etwas ein, in der Woche auch direkt bei einem Tag.
 - **Kopf leeren:** ein Gedanke pro Zeile, Brain macht daraus Hausübungen, Tests und Aufgaben.
-- **Woche:** Brain verteilt die Freizeit um Schule, Hausübungen und Lernpläne herum und plant bei jeder Änderung neu. Was du selbst verschiebst, bleibt dort.
-- **Jahr:** ein Kästchen pro Tag, je heller, desto mehr geschafft.
+- **Woche:** Brain verteilt die Freizeit um Schule, Hausübungen und Lernpläne herum und plant bei jeder Änderung neu. Was du selbst verschiebst, bleibt dort. Nach deiner Schlafenszeit (**Anpassen**, am Anfang 22:30) plant es nichts mehr.
+- **Dauer:** Hausübungen zählen 25 Minuten, Kleinigkeiten 5. Mit „(40 min)" im Text sagst du es genau.
+- **Jahr:** ein Kästchen pro Tag, je kräftiger, desto mehr geschafft.
 
 ## Lesen
 
-Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch.
+Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch. Das Papier wird mit der Lampe dunkel, oder du wählst es selbst.
 
 ## Zentrale: sag, was du brauchst
 
@@ -108,7 +109,7 @@ Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
 
 **Test** auf der Startseite antippen und zum Beispiel „Physik Test am Freitag" eintippen. Brain fragt, was drankommt: Hefte aus Brain (auch nur bestimmte Seiten), neue Dateien vom iPad oder Themen. Daraus wird ein Lernplan bis zum Test. Lange Schultage, Hausübungen und andere Tests bekommen weniger Lernstoff, Versäumtes rückt am nächsten Tag nach, und der letzte Tag ist zum Wiederholen.
 
-**Lernkarten** macht Claude in der Claude-App: Auftrag kopieren, dort einfügen, Antwort zurückkopieren. Das braucht keinen API-Schlüssel. Mitschriften aus Brain hängst du dort als PDF an.
+**Lernkarten** macht Claude in der Claude-App: Auftrag kopieren, dort einfügen, Antwort zurückkopieren. Das braucht keinen API-Schlüssel. Mitschriften aus Brain hängst du dort als PDF an. Brain fragt höchstens 20 am Tag ab, die für den nächsten Test zuerst.
 
 ## Mitschreiben
 

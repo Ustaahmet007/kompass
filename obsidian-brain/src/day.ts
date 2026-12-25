@@ -6,7 +6,7 @@ import { clock } from './ask'
 import { Slot, badge, readPlan, subjects, tint } from './lessons'
 import { TaskModal } from './form'
 import { entered, replan } from './plan'
-import { BOOK, Block, DayPlan, Item, LEVELS, Routine, blocksOn, logOf, mondayOf, offer, planWeek, routineDefaults, setLevel, stepsOf, streak, tally, taskKey, waterOf } from './week'
+import { BOOK, bedOf, Block, DayPlan, Item, LEVELS, Routine, blocksOn, logOf, mondayOf, offer, planWeek, routineDefaults, setLevel, stepsOf, streak, tally, taskKey, waterOf } from './week'
 import { subjectIn, understand } from './when'
 import type BrainPlugin from './main'
 
@@ -183,7 +183,7 @@ function itemRow(h: DayHost, host: HTMLElement, x: Item, changed: () => void) {
   box.createSpan('brain-dot')
   const t = row.createDiv('brain-grow')
   t.createEl('b', { text: x.text })
-  t.createDiv({ cls: 'brain-dim', text: [x.at !== null && `ab ${clock(x.at)}`, x.min && `${x.min} min`, x.kind === 'task' && x.task?.due && `fällig ${relDays(daysUntil(x.task.due))}`, x.kind === 'exam' && 'heute ist der Test'].filter(Boolean).join(' · ') })
+  t.createDiv({ cls: 'brain-dim', text: [x.at !== null && `ab ${clock(x.at)}`, x.min && `${x.min} min`, x.kind === 'task' && x.task?.due && `fällig ${relDays(daysUntil(x.task.due))}`, x.kind === 'exam' && 'heute ist der Test', x.kind !== 'exam' && x.at === null && !x.block?.done && 'vor dem Schlafen kein Platz mehr'].filter(Boolean).join(' · ') })
   if (x.kind === 'exam') box.remove()
   row.toggleClass('done', !!x.block?.done)
   box.onclick = async () => {
@@ -444,6 +444,11 @@ export class RoutineModal extends Modal {
     more(c, 'Freizeit', () => r.acts.push({ id: id(), name: '', icon: 'sparkles', h: (r.acts.length * 67) % 360, week: 2, min: 20, from: r.level, easy: false }))
     const area = (name: string, desc: string, get: string, set: (v: string) => void) => new Setting(el).setName(name).setDesc(desc).addTextArea((t) => { t.inputEl.addClass('brain-plan'); t.setValue(get).onChange(set) })
     new Setting(el).setName('Wasser').setDesc('Gläser am Tag auf Stufe 4.').addText((t) => { t.inputEl.type = 'number'; t.setValue(String(r.water)).onChange((v) => { const n = Math.round(Number(v)); if (n > 0 && n < 31) r.water = n }) })
+    new Setting(el).setName('Schlafenszeit').setDesc('Danach plant Brain nichts mehr. Was nicht mehr passt, kommt am nächsten Tag dran.').addText((t) => {
+      t.inputEl.type = 'time'
+      t.inputEl.setAttr('aria-label', 'Schlafenszeit')
+      t.setValue(clock(bedOf(r))).onChange((v) => { if (/^\d\d:\d\d/.test(v)) r.bed = v.slice(0, 5) })
+    })
     area('Feste Termine', 'Jede Woche gleich, eine Zeile pro Termin. Zum Beispiel: Di 18:00-19:30 Training', r.fixed, (v) => { r.fixed = v })
     area('Ferien', 'Dann gibt es keine Schule. Zum Beispiel: 24.12.2026 bis 6.1.2027', r.free, (v) => { r.free = v })
     const foot = el.createDiv('brain-row end')

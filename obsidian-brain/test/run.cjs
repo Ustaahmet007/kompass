@@ -861,6 +861,27 @@ const parts = {
     await pause(700)
     assert(await pg.isVisible('.brain-flash:has-text("Für heute fertig.")'))
     ok('Lernkarten kommen über die Claude-App, doppelte bleiben weg')
+    // Many cards: twenty a day, those for the next test first.
+    await pg.evaluate(async () => {
+      const q = (s, n) => Array.from({ length: n }, (_, i) => `${s} Frage ${i} :: Antwort ${i}`).join('\n')
+      if (!app.vault.getAbstractFileByPath('Geschichte')) await app.vault.createFolder('Geschichte')
+      await app.vault.create('Geschichte/Viele.md', q('Geschichte', 30))
+      await app.vault.create('Physik/Viele.md', q('Physik', 15))
+      Object.assign(brain.settings, { cards: {}, known: { day: '', n: 0, more: 0 } })
+    })
+    await pause(900)
+    await cmd('raum-aufgaben'); await cmd('raum-lernen')
+    await pg.click('button:has-text("Alle Tests")')
+    await pg.waitForSelector('.brain-dim.lead:has-text("Heute 20 Karten, der nächste Test zuerst.")')
+    const seen = []
+    for (let i = 0; i < 20; i++) { seen.push(await pg.textContent('.brain-flash .face')); await pg.click('text=Antwort zeigen'); await pg.click('text=Gewusst') }
+    assert(seen.slice(0, 15).every((t) => !t.includes('Geschichte')) && seen.some((t) => t.includes('Geschichte')), seen.join())
+    await pg.waitForSelector('.brain-flash:has-text("Für heute fertig.")')
+    await cmd('raum-aufgaben'); await cmd('raum-lernen')
+    await pg.waitForSelector('.brain-flash:has-text("Für heute fertig.")')
+    await pg.click('.brain-flash button:has-text("üben")')
+    await pg.click('text=Antwort zeigen')
+    ok('höchstens 20 Lernkarten am Tag, der nächste Test zuerst')
   },
 
   async planen({ pg, ok, shot, cmd, pause }) {
@@ -1066,6 +1087,40 @@ const parts = {
     await pg.click('.brain-routine button:has-text("Fertig")')
     await pause(600)
     assert((await pg.textContent('.brain-cols')).includes('Fenster auf') && (await pg.textContent('.hero')).includes('Ferien') && (await pg.textContent('.brain-cols')).includes('keine Schule'))
+    // Late in the evening: what can wait moves to tomorrow, what can't stays, and nothing comes after bedtime.
+    await clock('2027-01-19T21:20')
+    await pg.evaluate(async () => {
+      Object.assign(brain.settings.routine, { level: 4, weeks: {}, tasks: {}, free: '' })
+      await app.vault.modify(app.vault.getAbstractFileByPath('Aufgaben.md'), '- [ ] HÜ Physik Blatt 3 📅 2027-01-18\n- [ ] HÜ Mathe Nr. 7 📅 2027-01-20\n- [ ] Oma anrufen 📅 2027-01-19\n- [ ] HÜ HWE Skizze (40 min) 📅 2027-01-21\n')
+    })
+    await pause(900)
+    await cmd('raum-aufgaben'); await cmd('raum-tag')
+    await pg.waitForSelector('.brain-item:has-text("Oma")')
+    const today = async () => (await pg.locator('.brain-item').allTextContents()).join('\n')
+    let now = await today()
+    assert(/Oma anrufenab 21:30 · 5 min/.test(now) && /HÜ Mathe Nr. 7ab 21:45 · 25 min/.test(now) && !/Blatt 3|Skizze/.test(now), now)
+    for (const [, h, m, d] of now.matchAll(/ab (\d\d):(\d\d) · (\d+) min/g)) assert(+h * 60 + +m + +d <= 22 * 60 + 30, now)
+    await shot('tag-abend')
+    await pg.click('.brain-switch button:has-text("Woche")')
+    await pg.waitForSelector('.col[data-day="2027-01-20"] .item')
+    assert(/Blatt 3/.test(await text('2027-01-20')) && /Skizze.*40 min/.test(await text('2027-01-20')), await text('2027-01-20'))
+    await pg.click('.brain-switch button:has-text("Heute")')
+    await pg.click('.hero button:has-text("Anpassen")')
+    await pg.fill('[aria-label="Schlafenszeit"]', '00:30')
+    await pg.click('.brain-routine button:has-text("Fertig")')
+    await pause(700)
+    now = await today()
+    assert(await pg.evaluate(() => brain.settings.routine.bed) === '00:30' && /Blatt 3/.test(now), now)
+    await clock('2027-01-19T23:00')
+    await pg.evaluate(() => { brain.settings.routine.bed = '22:30' })
+    await cmd('raum-aufgaben'); await cmd('raum-tag')
+    await pause(500)
+    now = await today()
+    assert(/HÜ Mathe Nr. 7.*vor dem Schlafen kein Platz mehr/.test(now) && !/ab \d/.test(now), now)
+    ok('nach der Schlafenszeit wird nichts geplant, was warten kann, rückt auf morgen')
+    await clock('2027-01-11T07:20')
+    await pg.evaluate(() => { brain.settings.routine.free = '11.1.2027 bis 15.1.2027' })
+
     await cmd('raum-zentrale')
     assert(!/HWE/.test(await pg.textContent('.brain-hero h1')))
     assert((await pg.textContent('.brain-chips')).includes('Mein Tag'))
@@ -1127,6 +1182,16 @@ const parts = {
     await pg.mouse.click(x(0.9), y)
     await pg.waitForSelector('.brain-book .leaf')
     await da('2–3 / 24')
+    // The paper goes with the lamp until someone picks one.
+    const paper = () => pg.getAttribute('.brain-stage', 'data-paper'), lamp = async () => { await pg.click('.brain-lamp'); await pause(500); return paper() }
+    assert.deepEqual([await lamp(), await lamp()].sort(), ['hell', 'nacht'])
+    await pg.click('.bookbar [aria-label="Papier"]')
+    await pg.click('.menu-item:has-text("Sepia")')
+    assert.deepEqual([await lamp(), await lamp()], ['sepia', 'sepia'])
+    await pg.click('.bookbar [aria-label="Papier"]')
+    await pg.click('.menu-item:has-text("Hell")')
+    await pause(500)
+    ok('das Papier folgt der Lampe, eine eigene Wahl bleibt')
     // The lower corner under the finger: it folds into a triangle that follows
     const book = await pg.locator('.brain-book').boundingBox(), ink = (fx, fy) => pg.evaluate(([fx, fy]) => { const c = document.querySelector('.brain-book .leaf'), b = document.querySelector('.brain-book').getBoundingClientRect(), r = c.getBoundingClientRect(), k = c.width / r.width; return c.getContext('2d').getImageData((b.left + b.width * fx - r.left) * k, (b.top + b.height * fy - r.top) * k, 1, 1).data[3] }, [fx, fy])
     const ex = book.x + book.width * 0.985, ey = book.y + book.height * 0.97

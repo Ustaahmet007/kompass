@@ -31,7 +31,9 @@ export const ROOMS = {
 } as const
 export type Room = keyof typeof ROOMS
 /** The rooms for every day. The others are under "Mehr". */
-export const MAIN: Room[] = ['zentrale', 'tag', 'mitschriften', 'aufgaben', 'lernen', 'claude']
+/** So many flashcards a day, the others wait. */
+const DAILY = 20
+export const MAIN: Room[] = ['zentrale', 'tag', 'mitschriften', 'aufgaben', 'lernen', 'lesen']
 /** Rooms that have become part of another one. Old tabs still ask for them. */
 const MOVED: Record<string, Room> = { recherche: 'mitschriften', karten: 'lernen' }
 
@@ -691,7 +693,9 @@ export class RoomView extends ItemView {
       r.onclick = () => { this.exam = examKey(t); this.draw() }
     }
     this.body.createEl('h3', { cls: 'brain-head', text: 'Lernkarten' })
-    this.practise(all)
+    const near = new Map<string, string>()
+    for (const t of exams) { const s = examSubject(this.app, t); if (s && !(near.get(s)! <= t.due!)) near.set(s, t.due!) }
+    this.practise(all, false, near)
   }
   private test(t: Task, tasks: Task[], all: Card[]) {
     const { app, plugin } = this, subject = examSubject(app, t), content = plugin.settings.content[examKey(t)], pick = () => new ContentModal(plugin, t, () => this.draw()).open(), left = daysUntil(t.due!)
@@ -733,19 +737,28 @@ export class RoomView extends ItemView {
     m.createEl('button', { cls: 'brain-btn', text: 'Inhalt ändern' }).onclick = pick
   }
   /** `every`: also the cards that aren't due today. */
-  private practise(all: Card[], every = false) {
+  /** `near`: the day of the next test for each subject. Those cards come first. */
+  private practise(all: Card[], every = false, near = new Map<string, string>()) {
     const st = this.plugin.settings.cards, today = iso()
+    if (this.plugin.settings.known.day !== today) this.plugin.settings.known = { day: today, n: 0, more: 0 }
+    const { known } = this.plugin.settings
     const due = all.filter((c) => every || !st[c.id] || st[c.id].due <= today)
-    if (!every) this.body.createDiv({ cls: 'brain-dim lead', text: `${due.length} von ${all.length} heute fällig. Karten sind Zeilen in deinen Notizen: Frage :: Antwort` })
+    const test = (c: Card) => near.get(subjectOf(c.file) ?? '') ?? '9'
+    due.sort((a, b) => (every ? 0 : test(a).localeCompare(test(b))) || (hash(a.id + today) < hash(b.id + today) ? -1 : 1))
+    const queue = every ? due : due.slice(0, Math.max(0, DAILY + known.more - known.n)), rest = due.length - queue.length
+    if (!every) this.body.createDiv({ cls: 'brain-dim lead', text: `Heute ${plural(queue.length, 'Karte', 'Karten')}${near.size ? ', der nächste Test zuerst' : ''}.${rest ? ` ${rest} weitere kommen an den nächsten Tagen.` : ''} Karten sind Zeilen in deinen Notizen: Frage :: Antwort` })
     const stage = this.body.createDiv('brain-flash')
-    const queue = due.sort((a, b) => (hash(a.id + today) < hash(b.id + today) ? -1 : 1))
     const gaps = [1, 2, 4, 8, 16, 35]
     const next = () => {
       stage.empty()
       const c: Card | undefined = queue.shift()
       // A redraw that was waiting must not wipe away the end right after it appears.
       if (!c) { const { run } = this; window.setTimeout(() => { if (run === this.run) this.practising = false }, 5000) }
-      if (!c) return void stage.createDiv({ cls: 'brain-empty', text: all.length ? 'Für heute fertig.' : 'Noch keine Karten. Tipp oben auf einen Test, dort macht dir Claude welche.' })
+      if (!c) {
+        stage.createDiv({ cls: 'brain-empty', text: all.length ? 'Für heute fertig.' : 'Noch keine Karten. Tipp oben auf einen Test, dort macht dir Claude welche.' })
+        if (rest) stage.createEl('button', { cls: 'brain-btn', text: `Noch ${Math.min(DAILY, rest)} üben` }).onclick = async () => { known.more = known.n - DAILY + Math.min(DAILY, rest); await this.plugin.saveSettings(); this.practising = false; this.draw() }
+        return
+      }
       stage.createDiv({ cls: 'brain-dim', text: `${c.file.basename}, noch ${queue.length + 1}` })
       const q = stage.createDiv('face')
       void MarkdownRenderer.render(this.app, c.q, q, c.file.path, this.md)
@@ -759,6 +772,7 @@ export class RoomView extends ItemView {
           const box = ok ? Math.min((st[c.id]?.box ?? -1) + 1, gaps.length - 1) : -1
           st[c.id] = { box, due: ok ? iso(addDays(new Date(), gaps[box])) : today }
           if (!ok) queue.push(c)
+          else if (!every) known.n++
           await this.plugin.saveSettings()
           next()
         }

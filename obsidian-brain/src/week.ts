@@ -1,7 +1,8 @@
 // The routine and the week: small steps that grow by level, and free time that fits around school, homework and tests.
 import { Task, addDays, daysUntil, isExam, iso, openTasks, parseIso } from './data'
-import { Slot, readPlan } from './lessons'
+import { Slot, readPlan, subjects } from './lessons'
 import { calendar, isPlanNote } from './plan'
+import { subjectIn } from './when'
 import type BrainPlugin from './main'
 
 export interface Step { id: string; text: string; from: number }
@@ -21,6 +22,8 @@ export interface Routine {
   tasks: Record<string, string>
   /** What else has its time every week, and the holidays. */
   fixed: string; free: string
+  /** Nothing is planned after this time. */
+  bed: string
 }
 
 export const LEVELS = 4
@@ -39,7 +42,7 @@ export const routineDefaults = (): Routine => ({
     { id: 'schach', name: 'Schach lernen', icon: 'crown', h: 265, week: 3, min: 20, from: 2, easy: false },
     { id: 'zeichnen', name: 'Zeichnen', icon: 'pencil', h: 320, week: 2, min: 20, from: 3, easy: false },
   ],
-  water: 8, level: 1, since: '', asked: '', days: {}, weeks: {}, tasks: {}, fixed: '', free: '',
+  water: 8, level: 1, since: '', asked: '', days: {}, weeks: {}, tasks: {}, fixed: '', free: '', bed: '22:30',
 })
 
 // ---------- levels ----------
@@ -115,7 +118,19 @@ export function workDay(r: Routine, t: Task, today = iso()) {
 }
 
 // ---------- the week ----------
-export interface Room { cap: number; load: number; long: boolean; free: boolean; /** There is a workout already. */ sport?: boolean }
+const quarter = (min: number) => Math.ceil(min / 15) * 15
+/** What something takes including a breath afterwards. */
+const slotOf = (min: number) => quarter(min + 5)
+/** Bedtime in minutes. Anything before noon means after midnight. */
+export function bedOf(r: Routine) {
+  const m = /^\s*(\d\d?)[:.](\d\d)\s*$/.exec(r.bed ?? ''), min = m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : 22 * 60 + 30
+  return min < 12 * 60 ? min + 24 * 60 : min
+}
+const SCHOOL = /(^|[^\p{L}])(hü|haus(ü|ue)bung|haus(auf|arbeit)|protokoll|referat|pr(ä|ae)sentation|aufsatz|leserbrief|zusammenfassung|arbeitsblatt|lernen|(ü|ue)ben)/iu
+/** Homework takes a while, a phone call doesn't. "(40 min)" in the text says it exactly. */
+export const taskMinutes = (plugin: BrainPlugin, t: Task) => lineMinutes(t) || (SCHOOL.test(t.text) || subjectIn(t.text, subjects(plugin.app)) ? 25 : 5)
+
+export interface Room { cap: number; load: number; long: boolean; free: boolean; /** There is a workout already. */ sport?: boolean; /** Minutes left before bedtime. */ time?: number }
 const SPORT = /^(sport|bsp\w*|turnen|training|pe|gym)$/i, WORKOUT = 'kraft'
 const heavy = (d: Room) => d.load >= d.cap * 0.75
 /** How many things fit next to school and learning, however full the day is. */
@@ -129,7 +144,8 @@ export function arrange(r: Routine, monday: string, today: string, rooms: Map<st
   const acts = new Map(r.acts.map((a) => [a.id, a])), old = (r.weeks[monday] ?? []).filter((b) => all.includes(b.day))
   const out = old.filter((b) => b.done || (b.pin && b.day >= today && acts.has(b.act)))
   const on = (d: string) => out.filter((b) => b.day === d)
-  const fits = (a: Act, d: string) => days.includes(d) && !on(d).some((b) => b.act === a.id) && on(d).length < limit(rooms.get(d)!) && !(a.id === WORKOUT && rooms.get(d)!.sport) && (a.easy || !(rooms.get(d)!.long || heavy(rooms.get(d)!)))
+  const cost = (d: string) => on(d).filter((b) => !b.done).reduce((n, b) => n + slotOf(minutesOf(acts.get(b.act)!, r.level)), 0)
+  const fits = (a: Act, d: string) => days.includes(d) && !on(d).some((b) => b.act === a.id) && on(d).length < limit(rooms.get(d)!) && cost(d) + slotOf(minutesOf(a, r.level)) <= (rooms.get(d)!.time ?? Infinity) && !(a.id === WORKOUT && rooms.get(d)!.sport) && (a.easy || !(rooms.get(d)!.long || heavy(rooms.get(d)!)))
   // Whoever starts in the middle of a week isn't behind already.
   const begun = Math.max(0, all.indexOf(r.since)), part = (7 - begun) / 7
   const want = new Map(r.acts.map((a) => [a.id, Math.ceil(timesOf(a, r.level) * part - 0.001) - out.filter((b) => b.act === a.id).length]))
@@ -152,53 +168,68 @@ export function arrange(r: Routine, monday: string, today: string, rooms: Map<st
 export interface Item { kind: 'exam' | 'task' | 'learn' | 'act'; text: string; min: number; at: number | null; task?: Task; block?: Block; act?: Act; late?: boolean }
 export interface DayPlan { day: string; date: Date; school: Slot[]; fixed: Slot[]; free: boolean; items: Item[] }
 export const lineMinutes = (t: Task) => Number(/\((\d+) min\)/.exec(t.text)?.[1] ?? 0)
-const quarter = (min: number) => Math.ceil(min / 15) * 15
 
 /** Plans the week anew and lists what belongs to each day, in the order in which it fits best. */
 export async function planWeek(plugin: BrainPlugin, monday: string, now = new Date()): Promise<DayPlan[]> {
-  const r = plugin.settings.routine, today = iso(now), tasks = await openTasks(plugin.app)
+  const r = plugin.settings.routine, today = iso(now), tasks = await openTasks(plugin.app), bed = bedOf(r)
   if (!r.since) r.since = today
   const last = iso(addDays(parseIso(monday), 6)), ahead = daysUntil(last) + 1
   const exams = tasks.filter((t) => isExam(t) && t.due && t.due >= today), learn = tasks.filter((t) => isPlanNote(t.file) && t.due)
   const onDay = (t: Task) => (t.due! < today ? today : t.due!)
+  const min = now.getHours() * 60 + now.getMinutes()
+
+  // School things first, day by day from today. What doesn't fit before bedtime moves on, unless it can't wait.
+  const work = new Map<string, { items: Item[]; from: number }>()
+  let moved: Item[] = []
+  for (let i = 0; i < ahead; i++) {
+    const date = addDays(parseIso(today), i), day = iso(date), next = iso(addDays(date, 1)), end = endOf(plugin, date), items = moved
+    moved = []
+    for (const t of tasks) if (t.due) {
+      if (isExam(t)) { if (t.due === day) items.push({ kind: 'exam', text: t.text, min: 0, at: null, task: t }) }
+      else if (isPlanNote(t.file)) { if (onDay(t) === day) items.push({ kind: 'learn', text: t.text.replace(/\s*\(\d+ min\)/, ''), min: lineMinutes(t) || 20, at: null, task: t }) }
+      else if (workDay(r, t, today) === day) items.push({ kind: 'task', text: t.text.replace(/\s*\(\d+ min\)/, ''), min: taskMinutes(plugin, t), at: null, task: t, late: t.due < today })
+    }
+    const own = (x: Item) => r.tasks[taskKey(x.task!)] === day
+    const waits = (x: Item) => x.kind === 'learn' ? !exams.some((t) => t.due === next) : x.kind === 'task' && !own(x) && (x.late || x.task!.due! > next)
+    const rank = (x: Item) => (x.kind === 'exam' ? 0 : x.kind === 'learn' ? 3 : waits(x) ? 2 : 1)
+    items.sort((a, b) => rank(a) - rank(b))
+    // Home, something to eat, and a breath. In the last half hour before bed nothing jumps away anymore.
+    let at = end ? quarter(end + 45) : 11 * 60
+    if (day === today) at = Math.max(at, min < bed ? Math.min(quarter(min), quarter(bed - 30)) : quarter(min))
+    const stay: Item[] = []
+    for (const x of items) {
+      if (x.kind !== 'exam' && at + x.min <= bed) { x.at = at; at += slotOf(x.min) }
+      else if (x.kind !== 'exam' && waits(x)) { moved.push(x); continue }
+      stay.push(x)
+    }
+    work.set(day, { items: stay, from: at })
+  }
+
   if (ahead > 0) {
     const rooms = new Map(calendar(plugin, tasks, exams, ahead, now).map((c, i): [string, Room] => {
       const d = addDays(now, i), day = iso(d)
       const more = learn.filter((t) => onDay(t) === day && !/alles wiederholen/.test(t.text)).reduce((n, t) => n + (lineMinutes(t) || 20), 0)
-      return [day, { cap: c.cap, load: c.load + more, long: endOf(plugin, d) > 16 * 60, free: !slotsOn(plugin, d).length, sport: [...slotsOn(plugin, d), ...fixedOn(plugin, d)].some((s) => SPORT.test(s.subject)) }]
+      return [day, { cap: c.cap, load: c.load + more, long: endOf(plugin, d) > 16 * 60, free: !slotsOn(plugin, d).length, sport: [...slotsOn(plugin, d), ...fixedOn(plugin, d)].some((s) => SPORT.test(s.subject)), time: bed - work.get(day)!.from }]
     }))
     const next = arrange(r, monday, today, rooms)
     if (JSON.stringify(next) !== JSON.stringify(r.weeks[monday])) { r.weeks[monday] = next; await plugin.saveSettings() }
   }
-  const min = now.getHours() * 60 + now.getMinutes()
   return Array.from({ length: 7 }, (_, i) => {
-    const date = addDays(parseIso(monday), i), day = iso(date), items: Item[] = []
-    if (day >= today) {
-      for (const t of tasks) if (t.due) {
-        if (isExam(t)) { if (t.due === day) items.push({ kind: 'exam', text: t.text, min: 0, at: null, task: t }) }
-        else if (isPlanNote(t.file)) { if (onDay(t) === day) items.push({ kind: 'learn', text: t.text.replace(/\s*\(\d+ min\)/, ''), min: lineMinutes(t) || 20, at: 0, task: t }) }
-        else if (workDay(r, t, today) === day) items.push({ kind: 'task', text: t.text, min: 25, at: 0, task: t, late: t.due < today })
-      }
-    }
-    for (const b of (r.weeks[monday] ?? []).filter((x) => x.day === day)) {
+    const date = addDays(parseIso(monday), i), day = iso(date), { items, from } = work.get(day) ?? { items: [], from: 0 }
+    const free = (r.weeks[monday] ?? []).filter((b) => b.day === day).flatMap((b): Item[] => {
       const act = r.acts.find((a) => a.id === b.act)
-      if (act) items.push({ kind: 'act', text: act.name, min: b.min, at: 0, block: b, act })
+      return act ? [{ kind: 'act', text: act.name, min: b.min, at: null, block: b, act }] : []
+    }).sort((a, b) => Number(a.act!.easy) - Number(b.act!.easy))
+    const open = day < today ? [] : free.filter((x) => !x.block!.done), easy = open.filter((x) => x.act!.easy)
+    // What is calm belongs to the end of the day, but not after bedtime.
+    let at = from, eve = Math.min(21 * 60 + 30, Math.floor((bed - easy.reduce((n, x) => n + slotOf(x.min), 0)) / 15) * 15)
+    for (const x of open) {
+      const start = x.act!.easy ? (eve = Math.max(eve, at)) : at
+      if (start + x.min > bed) continue
+      x.at = start
+      at = start + slotOf(x.min)
+      if (x.act!.easy) eve = at
     }
-    const rank = (x: Item) => (x.kind === 'exam' ? 0 : x.kind === 'task' ? 1 : x.kind === 'learn' ? 2 : x.act!.easy ? 4 : 3)
-    items.sort((a, b) => rank(a) - rank(b))
-    const end = endOf(plugin, date)
-    // Home, something to eat, and a breath.
-    let at = end ? quarter(end + 45) : 11 * 60, eve = 21 * 60 + 30
-    if (day === today) { at = Math.max(at, quarter(min)); eve = Math.max(eve, quarter(min)) }
-    for (const x of items) {
-      if (x.at === null) continue
-      if (x.block?.done || day < today) { x.at = null; continue }
-      const late = rank(x) === 4
-      if (late) eve = Math.max(eve, at)
-      x.at = late ? eve : at
-      if (late) eve = quarter(x.at + x.min); else at = quarter(x.at + x.min + 5)
-      if (x.at >= 24 * 60) x.at = null
-    }
-    return { day, date, school: slotsOn(plugin, date), fixed: fixedOn(plugin, date), free: isFree(r, day), items }
+    return { day, date, school: slotsOn(plugin, date), fixed: fixedOn(plugin, date), free: isFree(r, day), items: [...items, ...free] }
   })
 }
