@@ -1,4 +1,5 @@
 import { Component, ItemView, MarkdownRenderer, Menu, Notice, TFile, ViewStateResult, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
+import { lamp } from './light'
 import {
   Card, INK_EXT, Task, addDays, cards, daysUntil, ensureFolder, filesOf, finishTask, hash, isExam, iso, links, noSwipe, notesOf, openTasks, pad, parseIso, projects, relDays,
 } from './data'
@@ -86,6 +87,7 @@ export class RoomView extends ItemView {
   async onOpen() {
     this.contentEl.empty()
     this.contentEl.addClass('brain-app', 'brain-page')
+    this.registerDomEvent(this.contentEl, 'scroll', () => this.contentEl.toggleClass('down', this.contentEl.scrollTop > 4))
     const changed = debounce(() => {
       if (LIVE.includes(this.room)) this.stale = true
       check()
@@ -97,6 +99,7 @@ export class RoomView extends ItemView {
       const at = document.activeElement
       if (!(this.contentEl.contains(at) && /^(INPUT|TEXTAREA)$/.test(at!.tagName))) this.draw(true)
     }
+    this.registerDomEvent(window, 'brain-light' as keyof WindowEventMap, () => { if (this.room === 'mitschriften' && !(this.contentEl.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement!.tagName))) this.draw(true) })
     this.registerEvent(this.app.metadataCache.on('resolved', changed))
     this.registerEvent(this.app.vault.on('delete', changed))
     this.registerEvent(this.app.vault.on('rename', changed))
@@ -134,6 +137,7 @@ export class RoomView extends ItemView {
     const el = this.contentEl
     const top = keepPlace ? el.scrollTop : 0
     el.empty()
+    lamp(el, this.plugin)
     const nav = noSwipe(el.createDiv('brain-nav'))
     const tab = (icon: string, text: string, on: boolean, fn: (e: MouseEvent) => void) => {
       const b = nav.createEl('button', { cls: on ? 'on' : '' })
@@ -539,38 +543,39 @@ export class RoomView extends ItemView {
         spots.push({ x: w / 2 + Math.cos(a) * w * (ring ? 0.41 : 0.24), y: h / 2 + Math.sin(a) * h * (ring ? 0.43 : 0.25), h: hit })
       })
       const by = new Map(spots.map((s) => [s.h.file.path, s]))
-      g.strokeStyle = 'rgba(80,160,255,.25)'
+      const ink = getComputedStyle(c), col = (n: string) => ink.getPropertyValue(`--b-${n}`).trim()
+      g.strokeStyle = col('line')
       g.setLineDash([3, 4])
       for (const s of spots) { g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(s.x, s.y); g.stroke() }
       g.setLineDash([])
-      g.strokeStyle = 'rgba(39,201,234,.7)'
+      g.strokeStyle = col('lamp')
       for (const [a, b] of pairs) { const p = by.get(a)!, q = by.get(b)!; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke() }
       g.textAlign = 'center'
       for (const s of spots) {
         g.beginPath()
         g.arc(s.x, s.y, 5 + (6 * s.h.score) / hits[0].score, 0, 7)
-        g.fillStyle = '#0d1524'
+        g.fillStyle = col('sheet')
         g.fill()
         g.lineWidth = 2
-        g.strokeStyle = s.h.file.extension === 'md' ? '#27c9ea' : '#4d7cff'
+        g.strokeStyle = s.h.file.extension === 'md' ? col('lamp') : col('dim')
         g.stroke()
-        g.fillStyle = '#d5e3ec'
-        g.font = '11px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
+        g.fillStyle = col('soft')
+        g.font = '13px "Brain Sans", "Avenir Next", sans-serif'
         const n = s.h.file.basename
         g.fillText(n.length > 18 ? `${n.slice(0, 17)}…` : n, Math.max(50, Math.min(w - 50, s.x)), s.y - 15)
       }
       // The topic sits in the middle, in a circle that gets wider for long words.
-      g.font = '600 12px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
+      g.font = '700 14px "Brain Serif", Georgia, serif'
       let topic = this.query
       while (topic.length > 2 && g.measureText(topic).width > Math.min(150, w * 0.32)) topic = `${topic.slice(0, -2)}…`
       const half = Math.max(34, g.measureText(topic).width / 2 + 14)
       g.beginPath()
       g.roundRect(w / 2 - half, h / 2 - 34, half * 2, 68, 34)
-      g.fillStyle = '#10243a'
+      g.fillStyle = col('raise')
       g.fill()
-      g.strokeStyle = '#27c9ea'
+      g.strokeStyle = col('lamp')
       g.stroke()
-      g.fillStyle = '#fff'
+      g.fillStyle = col('ink')
       g.fillText(topic, w / 2, h / 2 + 4)
     }
     draw()

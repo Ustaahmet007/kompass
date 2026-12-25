@@ -1,4 +1,5 @@
 import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
+import { LIGHTS, applyLight, lightDefaults, setMode, type Light, type Mode } from './light'
 import { INK_EXT, chooseFiles, cleanName, diaryPath, ensureFolder, iso } from './data'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { BackupModal, PdfModal } from './export'
@@ -22,6 +23,7 @@ interface Settings {
   budget: number
   startup: boolean
   look: boolean
+  light: Light
   usage: { month: string; usd: number }
   universe: UniverseSettings
   ink: InkSettings
@@ -46,7 +48,7 @@ interface Settings {
   backup: string
 }
 const defaults = (): Settings => ({
-  model: DEFAULT_MODEL, budget: 5, startup: true, look: true, usage: { month: '', usd: 0 },
+  model: DEFAULT_MODEL, budget: 5, startup: true, look: true, light: lightDefaults(), usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
   ink: inkDefaults(), chat: [], recent: [], cards: {}, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', given: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
 })
@@ -65,7 +67,7 @@ export default class BrainPlugin extends Plugin {
 
   async onload() {
     const d = defaults(), saved = ((await this.loadData()) ?? {}) as Partial<Settings>
-    this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus }, routine: { ...d.routine, ...saved.routine }, reading: { ...d.reading, ...saved.reading } }
+    this.settings = { ...d, ...saved, universe: { ...d.universe, ...saved.universe }, focus: { ...d.focus, ...saved.focus }, routine: { ...d.routine, ...saved.routine }, reading: { ...d.reading, ...saved.reading }, light: { ...d.light, ...saved.light } }
     if (!(this.settings.universe.shape in SHAPES)) this.settings.universe.shape = d.universe.shape
     if (!PLAN.startsWith('%%') && this.settings.given !== PLAN) {
       // A newer timetable replaces the older one, but not what someone changed by hand.
@@ -82,8 +84,14 @@ export default class BrainPlugin extends Plugin {
     }
     this.pdf = new PdfIndex(this.app, `${this.home}/pdf-index.json`)
 
-    this.applyLook()
-    this.register(() => document.body.removeClass('brain-look'))
+    applyLight(this)
+    this.register(() => document.body.removeClass('brain-look', 'brain-tag', 'brain-nacht'))
+    const again = () => applyLight(this)
+    this.registerInterval(window.setInterval(again, 30000))
+    this.registerDomEvent(document, 'visibilitychange', again)
+    const system = window.matchMedia('(prefers-color-scheme: dark)')
+    system.addEventListener('change', again)
+    this.register(() => system.removeEventListener('change', again))
 
     this.registerView(VIEW_ROOM, (l) => new RoomView(l, this))
     this.registerView(VIEW_UNIVERSE, (l) => new UniverseView(l, this))
@@ -197,12 +205,6 @@ export default class BrainPlugin extends Plugin {
   }
 
   saveSettings() { return this.saveData(this.settings) }
-  /** Colours the rest of Obsidian to match. The palette in styles.css only applies in dark mode. */
-  applyLook(dark = false) {
-    document.body.toggleClass('brain-look', this.settings.look)
-    // Not in the public types, but it is what the switch under Settings, Appearance calls.
-    if (dark && this.settings.look) (this.app as { changeTheme?(t: 'obsidian'): void }).changeTheme?.('obsidian')
-  }
 
   /** Handwritten pages know the PDF or picture behind them by its path, so they have to hear of a move. */
   private passOn = debounce(async () => {
@@ -349,11 +351,11 @@ class SetupModal extends Modal {
     this.contentEl.createEl('p', { text: 'Ein Fach pro Zeile. Jedes bekommt einen Ordner mit einer Übersichtsnotiz. Was es schon gibt, bleibt unverändert.' })
     const t = this.contentEl.createEl('textarea', { cls: 'brain-setup' })
     t.value = 'Deutsch\nEnglisch\nMathe\nPhysik\nDIC\nFSST\nHWE\nKSN\nMTRS\nLabor\nWerkstätte\nGeografie\nGeschichte'
-    new Setting(this.contentEl).setName('Dunkle Weltraum-Farben für ganz Obsidian')
+    new Setting(this.contentEl).setName('Brains Farben für ganz Obsidian').setDesc('Hell am Tag, dunkel in der Nacht.')
       .addToggle((x) => x.setValue(p.settings.look).onChange((v) => { p.settings.look = v }))
     new Setting(this.contentEl).addButton((b) => b.setButtonText('Anlegen').setCta().onClick(async () => {
       b.setDisabled(true)
-      p.applyLook(true)
+      applyLight(p)
       await p.saveSettings()
       const { vault } = p.app
       let n = 0
@@ -391,8 +393,10 @@ class BrainSettings extends PluginSettingTab {
       .addTextArea((t) => { t.inputEl.addClass('brain-plan'); t.setValue(s.plan).onChange(async (v) => { s.plan = v; await p.saveSettings() }) })
     new Setting(el).setName('Monatslimit in Dollar').setDesc(`Diesen Monat ungefähr ${used.toFixed(2)} $ verbraucht. Beim Limit stoppt Claude.`)
       .addText((t) => t.setValue(String(s.budget)).onChange(async (v) => { const n = Number(v.replace(',', '.')); if (n >= 0 && v.trim()) { s.budget = n; await p.saveSettings() } }))
-    new Setting(el).setName('Weltraum-Farben für ganz Obsidian').setDesc('Schaltet Obsidian auf Dunkel.')
-      .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; p.applyLook(true); await p.saveSettings() }))
+    new Setting(el).setName('Licht').setDesc('Mit der Sonne: Der Ort kommt aus der Zeitzone des iPads. Die Lampe oben rechts schaltet jederzeit um.')
+      .addDropdown((d) => { for (const k of Object.keys(LIGHTS) as Mode[]) d.addOption(k, LIGHTS[k][0]); d.setValue(s.light.mode).onChange((v) => setMode(p, v as Mode)) })
+    new Setting(el).setName('Brains Farben für ganz Obsidian').setDesc('Sonst sehen nur Brains eigene Seiten so aus.')
+      .addToggle((t) => t.setValue(s.look).onChange(async (v) => { s.look = v; applyLight(p); await p.saveSettings() }))
     new Setting(el).setName('Zentrale beim Start öffnen').addToggle((t) => t.setValue(s.startup).onChange(async (v) => { s.startup = v; await p.saveSettings() }))
     new Setting(el).setName('Update einspielen').setDesc(`Du hast Brain ${p.manifest.version}. Neue Versionen kommen als Datei „Brain-Update". Notizen und Einstellungen bleiben.`)
       .addButton((b) => b.setButtonText('Datei wählen').onClick(() => chooseFiles(el, '.json,application/json', ([f]) => void p.update(f), false)))

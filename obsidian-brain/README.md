@@ -55,6 +55,16 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 - Handgeschriebene PDFs schaut sich Claude als Bilder an, höchstens 30 Seiten pro Frage. Mit Opus kostet das ungefähr einen Cent pro Seite.
 - Voreingestellt ist Opus. Anthropic bewahrt Anfragen daran 30 Tage auf. Sonnet kostet die Hälfte, Haiku noch viel weniger.
 
+## Licht
+
+Am Tag fällt Sonne durchs Fenster, am Abend brennt die Lampe. Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads.
+
+- **Lampe oben rechts antippen:** sofort Tag oder Nacht. Beim nächsten Sonnenauf- oder -untergang übernimmt wieder die Sonne.
+- **Lampe gedrückt halten:** Mit der Sonne, Wie das iPad, Immer Tag oder Immer Nacht.
+- Unter Einstellungen → Brain lässt sich abschalten, dass auch der Rest von Obsidian diese Farben bekommt.
+
+Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font License, siehe `src/fonts`).
+
 ## Mein Tag: Routine, Woche, Jahr
 
 - **Heute:** Gruppen wie „Morgen" bestehen aus einzelnen Schritten zum Abhaken. Dazu kommen Wasser und das, was heute dran ist. Unter **Anpassen** änderst du alles.

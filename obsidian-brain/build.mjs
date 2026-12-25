@@ -10,4 +10,4 @@ await build({
   logLevel: 'info',
 })
 // Older iPads don't understand nested rules, so they are flattened here.
-await build({ entryPoints: ['src/styles.css'], outfile: 'styles.css', target: 'safari15', logLevel: 'info' })
+await build({ entryPoints: ['src/styles.css'], outfile: 'styles.css', target: 'safari15', bundle: true, loader: { '.woff2': 'dataurl' }, logLevel: 'info' })

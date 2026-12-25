@@ -1,4 +1,5 @@
 // "Mein Tag": the routine to tick off, the week that arranges itself, and a year of small squares.
+import { porthole } from './light'
 import { Menu, Modal, Notice, Setting, setIcon } from 'obsidian'
 import { Task, addDays, addTask, daysUntil, finishTask, iso, noSwipe, parseIso, relDays } from './data'
 import { clock } from './ask'
@@ -64,7 +65,7 @@ export async function drawDay(h: DayHost) {
 function today(h: DayHost, day: DayPlan) {
   const { body, plugin } = h, r = plugin.settings.routine, log = tally(r)
   const top = body.createDiv('brain-today')
-  const say = top.createDiv('brain-card hero'), dial = say.createDiv('dial'), fill = ring(dial, log.p, 120, 11), num = dial.createEl('b')
+  const say = top.createDiv('brain-card hero'), dial = say.createDiv('dial'), fill = ring(dial, log.p, 132, 7), grow = porthole(dial), num = dial.createEl('b')
   const info = say.createDiv('brain-grow'), hour = new Date().getHours()
   info.createEl('h1', { text: hour < 11 ? 'Guten Morgen' : hour < 18 ? 'Dein Tag' : 'Guten Abend' })
   const line = info.createDiv('brain-dim'), row = info.createDiv('brain-chips left')
@@ -75,6 +76,7 @@ function today(h: DayHost, day: DayPlan) {
   const count = () => {
     const l = tally(r)
     fill(l.p)
+    grow(l.p)
     num.setText(`${l.p} %`)
     line.setText(l.p >= 100 ? 'Alles geschafft. Stark!' : l.p >= 70 ? 'Das ist schon ein guter Tag.' : l.p ? 'Weiter so. Ab 70 % ist es ein guter Tag.' : 'Fang mit einer Kleinigkeit an.')
   }
@@ -369,7 +371,7 @@ function year(h: DayHost) {
   // It fills from the left. After a year the oldest week drops out.
   const monday = parseIso(mondayOf(new Date())), first = parseIso(mondayOf(parseIso(known[0] ?? iso())))
   const start = addDays(monday, -52 * 7) > first ? addDays(monday, -52 * 7) : first
-  const card = body.createDiv('brain-card'), scroll = noSwipe(card.createDiv('brain-yearbox')), grid = scroll.createDiv('brain-year'), info = card.createDiv({ cls: 'brain-dim', text: 'Jedes Kästchen ist ein Tag. Je mehr du geschafft hast, desto heller. Tipp eins an.' })
+  const card = body.createDiv('brain-card'), scroll = noSwipe(card.createDiv('brain-yearbox')), grid = scroll.createDiv('brain-year'), info = card.createDiv({ cls: 'brain-dim', text: 'Jedes Kästchen ist ein Tag. Je mehr du geschafft hast, desto kräftiger. Tipp eins an.' })
   let month = -1
   for (let w = 0; w < 53; w++) {
     const col = grid.createDiv('w'), d0 = addDays(start, w * 7), name = col.createSpan('m')

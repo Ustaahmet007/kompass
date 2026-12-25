@@ -1,4 +1,5 @@
 import { ItemView, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
+import { light } from './light'
 import { links, noSwipe, notesOf, foldersOf, topFolder } from './data'
 import type BrainPlugin from './main'
 import { FACE, FIT, Layout, SHAPES, Shape, V3, along, hue, layout, rng } from './shapes'
@@ -74,21 +75,22 @@ export class Scene {
     this.edges = pairs.flatMap(([a, b]) => (idx.has(a) && idx.has(b) ? [[idx.get(a)!, idx.get(b)!] as [P, P]] : [])).slice(0, 2500)
   }
 
+  /** At night lights in the dark, by day ink on paper. */
   private sprite(f: number) {
-    let c = this.sprites.get(f)
+    const key = light.night ? f : f - 1000
+    let c = this.sprites.get(key)
     if (!c) {
       c = document.createElement('canvas')
       c.width = c.height = 32
       const g = c.getContext('2d')!
       const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16)
       const h = hue(f)
-      grad.addColorStop(0, '#fff')
-      grad.addColorStop(0.18, `hsl(${h} 95% 74%)`)
-      grad.addColorStop(0.45, `hsl(${h} 90% 55% / .28)`)
-      grad.addColorStop(1, `hsl(${h} 90% 50% / 0)`)
+      const at = (p: number, s: number, l: number, a = 1) => grad.addColorStop(p, `hsl(${h} ${s}% ${l}% / ${a})`)
+      if (light.night) { grad.addColorStop(0, '#fff8e6'); at(0.17, 50, 72); at(0.42, 40, 54, 0.24); at(1, 40, 50, 0) }
+      else { at(0, 44, 36); at(0.26, 44, 40, 0.95); at(0.36, 44, 50, 0.26); at(0.6, 44, 56, 0.12); at(1, 44, 60, 0) }
       g.fillStyle = grad
       g.fillRect(0, 0, 32, 32)
-      this.sprites.set(f, c)
+      this.sprites.set(key, c)
     }
     return c
   }
@@ -119,9 +121,10 @@ export class Scene {
       a[0] += (t[0] - a[0]) * ease; a[1] += (t[1] - a[1]) * ease; a[2] += (t[2] - a[2]) * ease
       ;[p.sx, p.sy, p.sz] = see(a)
     }
-    g.globalCompositeOperation = 'lighter'
+    const blend: GlobalCompositeOperation = light.night ? 'lighter' : 'multiply'
+    g.globalCompositeOperation = blend
     if (this.edges.length) {
-      g.strokeStyle = `rgba(130,190,255,${0.13 * o.bright})`
+      g.strokeStyle = light.night ? `rgba(240,214,160,${0.13 * o.bright})` : `rgba(70,88,74,${0.2 * o.bright})`
       g.lineWidth = 0.6
       g.beginPath()
       for (const [a, b] of this.edges) if (live(a) && live(b) && (this.focus < 0 || a.f === this.focus || b.f === this.focus)) { g.moveTo(a.sx, a.sy); g.lineTo(b.sx, b.sy) }
@@ -163,7 +166,7 @@ export class Scene {
       if (`${l.f} ${l.a}` !== key) {
         if (key) g.stroke()
         key = `${l.f} ${l.a}`
-        g.strokeStyle = `hsl(${hue(l.f)} 85% 66%)`
+        g.strokeStyle = light.night ? `hsl(${hue(l.f)} 34% 60%)` : `hsl(${hue(l.f)} 34% 44%)`
         g.globalAlpha = Math.min(1, l.a * bright) * dim * (this.focus >= 0 && l.f !== this.focus ? 0.15 : 1)
         g.beginPath()
       }
@@ -186,9 +189,9 @@ export class Scene {
       const a = ((f + 0.5) / F) * TAU - 2.2 * Math.log(size * 1.2), [sx, sy] = see([Math.cos(a) * size * 1.2, 0, Math.sin(a) * size * 1.2])
       return { h: hue(f), at: (Math.atan2(sy - y, sx - x) / TAU + 1) % 1 }
     }).sort((a, b) => a.at - b.at)
-    const ring = (light: number) => {
+    const ring = (bright: number) => {
       const c = g.createConicGradient(0, x, y), last = ends[ends.length - 1], gap = ends[0].at + 1 - last.at
-      const col = (h: number) => `hsl(${h} 90% ${light}%)`
+      const col = (h: number) => `hsl(${h} ${light.night ? 60 : 40}% ${bright}%)`
       // Where the circle closes, both sides need the same colour.
       const seam = gap && (1 - last.at) / gap < 0.5 ? last.h : ends[0].h
       c.addColorStop(0, col(seam))
@@ -197,7 +200,7 @@ export class Scene {
       return c
     }
     // A soft glow in thin rings, as a gradient can't change its colour and fade at the same time.
-    g.strokeStyle = ring(58)
+    g.strokeStyle = ring(light.night ? 58 : 52)
     const n = 32, wide = r * 0.8
     g.lineWidth = (wide / n) * 2 // every ring covers half of the next, so no gaps can be seen
     for (let i = 0; i < n; i++) {
@@ -209,14 +212,14 @@ export class Scene {
     g.globalCompositeOperation = 'source-over'
     g.globalAlpha = bright
     const dark = g.createRadialGradient(x, y, 0, x, y, r)
-    dark.addColorStop(0.55, '#04060b')
-    dark.addColorStop(1, '#0a1222')
+    dark.addColorStop(0.55, light.night ? '#0c100d' : '#27322b')
+    dark.addColorStop(1, light.night ? '#171e18' : '#3a473e')
     g.fillStyle = dark
     g.beginPath()
     g.arc(x, y, r, 0, TAU)
     g.fill()
-    g.globalCompositeOperation = 'lighter'
-    g.strokeStyle = ring(78)
+    g.globalCompositeOperation = light.night ? 'lighter' : 'multiply'
+    g.strokeStyle = ring(light.night ? 76 : 40)
     g.lineWidth = Math.max(1, r * 0.035)
     g.globalAlpha = bright * 0.85
     g.beginPath()
@@ -228,18 +231,18 @@ export class Scene {
     g.textAlign = 'center'
     g.globalAlpha = 1
     for (const p of this.pts) if (p.file && this.glow!.has(p.file.path)) {
-      g.strokeStyle = `hsl(${hue(p.f)} 90% 75%)`
+      g.strokeStyle = light.night ? `hsl(${hue(p.f)} 60% 74%)` : `hsl(${hue(p.f)} 45% 38%)`
       g.lineWidth = 1.5
       g.beginPath()
       g.arc(p.sx, p.sy, 13, 0, 7)
       g.stroke()
       if (this.glow!.size > 6) continue
       const name = p.name.length > 30 ? `${p.name.slice(0, 29)}…` : p.name
-      g.font = '600 13px "DIN Alternate", "Avenir Next", system-ui, sans-serif'
+      g.font = '700 15px "Brain Sans", "Avenir Next", sans-serif'
       const half = g.measureText(name).width / 2 + 6, box: Box = [p.sx - half, p.sy + 18, p.sx + half, p.sy + 38]
       if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue
       taken.push(box, [p.sx - 15, p.sy - 15, p.sx + 15, p.sy + 15])
-      g.fillStyle = '#fff'
+      g.fillStyle = light.night ? '#f4ecd9' : '#25302a'
       g.fillText(name, p.sx, p.sy + 32)
     }
   }
@@ -260,13 +263,13 @@ export class Scene {
     const front = this.pts.filter((p) => p.kind !== 'dust' && live(p) && (this.focus < 0 || p.f === this.focus)).sort((a, b) => b.sz - a.sz)
     for (const p of front) if (p.kind === 'hub') {
       g.globalAlpha = Math.max(0.35, Math.min(1, 0.75 + p.sz * 0.4))
-      put(p, '600 15px "DIN Alternate", "Avenir Next", system-ui, sans-serif', '#fff', -11)
+      put(p, '700 17px "Brain Serif", Georgia, serif', light.night ? '#f4ecd9' : '#25302a', -11)
     }
     let n = 0
     const max = this.focus >= 0 ? 60 : Math.min(70, 14 * this.zoom * this.zoom)
     if (notes) for (const p of front) if (p.kind === 'note' && n < max && p.sz > -0.2) {
       g.globalAlpha = Math.max(0.3, 0.55 + p.sz * 0.35)
-      if (put(p, '12px "DIN Alternate", "Avenir Next", system-ui, sans-serif', `hsl(${hue(p.f)} 70% 82%)`, 17)) n++
+      if (put(p, '14px "Brain Sans", "Avenir Next", sans-serif', light.night ? `hsl(${hue(p.f)} 40% 82%)` : `hsl(${hue(p.f)} 45% 28%)`, 17)) n++
     }
   }
   hit(x: number, y: number, r = 26) {
@@ -536,7 +539,7 @@ export class UniverseView extends ItemView {
     this.canvas = noSwipe(el.createEl('canvas')) as HTMLCanvasElement
     const top = el.createDiv('brain-uni-top')
     const b = (t: string, fn: (b: HTMLButtonElement) => void) => { const x = top.createEl('button', { cls: 'brain-btn', text: t }); x.onclick = () => fn(x) }
-    b('Anpassen', () => this.panel.toggleClass('open', !this.panel.hasClass('open')))
+    b('Anpassen', () => { this.panel.toggleClass('open', !this.panel.hasClass('open')); this.renderPanel() }) // the pictures need a size to be drawn
     b('Drehung anhalten', (x) => { this.spin = !this.spin; x.setText(this.spin ? 'Drehung anhalten' : 'Drehung starten') })
     b('Ansicht zurücksetzen', () => { this.scene.face(this.o.shape) })
     this.info = el.createDiv('brain-uni-info')
@@ -546,6 +549,7 @@ export class UniverseView extends ItemView {
     this.scene.face(this.o.shape)
     this.rebuild()
     void this.plugin.pdf.ready().then(() => { this.stale = true })
+    this.registerDomEvent(window, 'brain-light' as keyof WindowEventMap, () => this.renderPanel())
     const again = debounce(() => { this.stale = true }, 1500, true)
     this.registerEvent(this.app.metadataCache.on('resolved', again))
     this.registerEvent(this.app.vault.on('create', again))
