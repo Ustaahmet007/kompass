@@ -133,14 +133,74 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   &.home .brain-air .wall { display: none; }
   .brain-view { position: absolute; inset: 0; overflow: hidden; container-type: size; background: #3a2416; }
   /* As large as it takes to fill the page, always the same piece of the room. */
-  .brain-view .paint { position: absolute; left: 50%; width: max(100cqw, 150cqh); aspect-ratio: 3 / 2; top: calc((100cqh - max(66.667cqw, 100cqh)) * 0.33); transform: translateX(-50%); }
-  .brain-view img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; border-radius: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
-  .brain-view img.off { visibility: hidden; }
+  .brain-view { --ar: 1.5; --at: 0.33; }
+  .brain-view .paint { position: absolute; left: 50%; width: max(100cqw, 100cqh * var(--ar)); aspect-ratio: var(--ar); top: calc((100cqh - max(100cqw / var(--ar), 100cqh)) * var(--at)); transform: translateX(-50%); }
+  .brain-view .light { position: absolute; inset: 0; }
+  .brain-view .light.off { visibility: hidden; }
+  .brain-view .light img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; border-radius: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
   .steam { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
   .steam div { position: absolute; left: -9px; bottom: 0; width: 18px; height: 54px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 250, 240, 0.62), transparent); filter: blur(4px); opacity: 0; animation: brain-steam 5.4s ease-in-out infinite; }
   .steam div:nth-child(2) { left: -17px; animation-delay: -1.8s; }
   .steam div:nth-child(3) { left: 0; animation-delay: -3.6s; }
-  .brain-view .steam { left: 47.300%; top: 57.200%; }
+  /* What falls outside is only drawn in the panes. The tiles move by exactly their own height, so nobody sees them repeat. */
+  .outside { position: absolute; inset: 0; pointer-events: none; }
+  .outside.regen { background: rgba(88, 104, 118, 0.42); }
+  .outside.schnee { background: rgba(196, 208, 224, 0.2); }
+  .outside.nebel { background: linear-gradient(rgba(226, 228, 226, 0.5), rgba(232, 232, 228, 0.86) 45%, rgba(226, 226, 220, 0.6)); }
+  .brain-nacht & .outside.regen { background: rgba(24, 32, 48, 0.4); }
+  .brain-nacht & .outside.schnee { background: rgba(120, 138, 170, 0.12); }
+  .brain-nacht & .outside.nebel { opacity: 0.4; }
+  .outside .fall { position: absolute; left: 0; right: 0; top: -300px; bottom: 0; background-size: 300px 300px; will-change: transform; animation: brain-fall 0.95s linear infinite; }
+  .outside .near { animation-duration: 0.62s; }
+  .outside.schnee .fall { animation-duration: 15s; }
+  .outside.schnee .near { animation-duration: 9s; }
+  .fire { position: absolute; width: 0; height: 0; pointer-events: none; }
+  .fire::before { content: ""; position: absolute; left: -210px; top: -190px; width: 420px; height: 340px; background: radial-gradient(closest-side, rgba(255, 168, 70, 0.34), rgba(255, 120, 40, 0.12) 55%, transparent); animation: brain-flicker 2.3s ease-in-out infinite alternate; }
+  .fire.two::before { left: -90px; top: -95px; width: 180px; height: 150px; animation-duration: 0.9s; }
+  /* Above a page the room is a wide strip that scrolls away with it. */
+  .brain-view.top { inset: 62px 0 auto; height: var(--scene); border-bottom: 5px solid #5d3a22; box-shadow: 0 6px 18px rgba(30, 14, 6, 0.22); }
+  &.scened { --scene: clamp(260px, 40vh, 430px); }
+  &.scened .brain-nav { background: var(--b-wall); }
+  &.scened .brain-body { margin-top: calc(var(--scene) + 12px); }
+  &.scened .brain-air .wall { display: none; }
+  .brain-view.tisch, .brain-view.kamin, .brain-view.bib { --ar: 2.4; }
+  .brain-view.tisch { --at: 0.75; }
+  .brain-view.kamin { --at: 0.7; }
+  .brain-view.bib { --at: 0.8; }
+  .brain-view.terrasse { --at: 0.6; }
+  .brain-view.oben { --at: 0.75; }
+  .brain-view.pinn { --ar: 2; --at: 0.12; }
+  &.scened:has(.brain-view.pinn) { --scene: min(56vh, 50cqw); }
+  .spot.spot { position: absolute; padding: 0; border: 0; border-radius: 12px; background: none; box-shadow: none; }
+  .spot:active { background: rgba(255, 240, 210, 0.25); }
+  .brain-knobs { position: absolute; left: 20px; bottom: 10px; display: flex; gap: 10px; }
+  .brain-knobs button { width: 46px; height: 46px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--b-sheet) 90%, transparent); color: var(--b-ink); box-shadow: 0 6px 18px rgba(30, 14, 6, 0.34); }
+  &.asked .brain-knobs { visibility: hidden; }
+
+  /* Tests as piles of books on the long table of the library. */
+  .brain-stacks { position: absolute; left: 0; right: 0; bottom: 12px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 190px); justify-content: center; align-items: end; gap: 14px; padding: 0 14px; }
+  .brain-stacks button { position: relative; display: block; padding: 0; border: 0; background: none; box-shadow: none; color: var(--b-ink); white-space: normal; }
+  .brain-stacks .pile { position: relative; height: 0; }
+  .brain-stacks img { position: absolute; left: 50%; bottom: -14px; max-width: none; border-radius: 0; }
+  .brain-nacht & .brain-stacks img { filter: brightness(0.9) sepia(0.15) saturate(1.15); }
+  .brain-stacks .label { position: relative; padding: 9px 8px; border-radius: 10px; border-top: 4px solid hsl(var(--h) 40% 48%); background: color-mix(in srgb, var(--b-sheet) 95%, transparent); box-shadow: 0 6px 18px rgba(30, 14, 6, 0.34); }
+  .brain-stacks b { display: block; font-size: 17px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Tasks as notes on the board. More than fit in two rows are only in the list below. */
+  .brain-board { position: absolute; display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 14px 16px; padding: 14px 18px; overflow: hidden; }
+  .brain-board .note { position: relative; min-height: 0; padding: 20px 10px 8px; display: flex; flex-direction: column; justify-content: space-between; transform: rotate(var(--turn)); border-radius: 2px 2px 14px 2px / 2px 2px 5px 2px; background: linear-gradient(170deg, hsl(var(--h) 46% 86%), hsl(var(--h) 40% 79%)); box-shadow: 0 5px 9px rgba(50, 28, 10, 0.36); color: #38281c; font-family: var(--b-serif); font-size: 16.5px; line-height: 1.18; transition: opacity 0.2s, transform 0.25s; }
+  .brain-board .note.plain { background: linear-gradient(170deg, #fbf3e0, #f0e3c6); }
+  .brain-board .note::before { content: ""; position: absolute; left: 50%; top: 5px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f0907c, #b5402b 60%, #8c2c1c); box-shadow: 1px 4px 4px rgba(40, 20, 8, 0.45); }
+  .brain-board .note a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: inherit; text-decoration: none; font-weight: 700; overflow-wrap: anywhere; }
+  .brain-board .note div { font-family: var(--font-interface); font-size: 15px; color: #6c5644; min-height: 26px; display: flex; align-items: flex-end; }
+  .brain-board .note .late { color: #a8361f; font-weight: 700; }
+  .brain-board .note button { position: absolute; right: 2px; bottom: 2px; width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border: 0; background: none; box-shadow: none; color: #5c4433; }
+  .brain-board .note button svg { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: rgba(255, 252, 242, 0.75); }
+  .brain-board .note.gone { opacity: 0; transform: rotate(var(--turn)) scale(0.4); }
+  .brain-board .note.free { grid-column: 1 / -1; grid-row: 1 / 3; place-self: center; padding: 34px 40px 24px; font-size: 24px; }
+  .brain-view .ball { position: absolute; width: 54px; height: 54px; max-width: none; pointer-events: none; }
+  .brain-nacht & .brain-board .note { filter: brightness(0.88) sepia(0.12); }
+
   .brain-cafe { position: relative; flex: 1; display: flex; justify-content: flex-end; width: 100%; max-width: 1400px; min-height: 330px; margin: 0 auto; padding: 0 20px; }
 
   /* The card with the question. */
@@ -173,7 +233,7 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   .cup .coffee { position: absolute; width: 0; height: 0; }
   .brain-found.taken .cup { scale: 1.14; transition: scale 0.45s; transform-origin: 50% 100%; }
   .dive { position: absolute; width: 100px; height: 100px; border-radius: 50%; background: radial-gradient(circle, #4a2917 55%, #6d4327 80%, #b98352 94%, #d9ab74); will-change: transform; }
-  @media (prefers-reduced-motion: reduce) { .brain-found .cup { animation: none; } .steam { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .brain-found .cup { animation: none; } .steam, .outside .fall { display: none; } .fire::before { animation: none; } }
 
   .brain-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; width: 100%; max-width: 1240px; margin: 0 auto; padding: 5px; border-radius: 16px; background: color-mix(in srgb, var(--b-sheet) 93%, transparent); box-shadow: 0 14px 40px rgba(30, 14, 6, 0.34); }
   &.asked .brain-deck, &.asked .brain-hero > .brain-chips { display: none; }
@@ -279,12 +339,9 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   .brain-start .brain-row { flex: none; }
   .brain-today + .brain-start { margin-top: 0; margin-bottom: 14px; }
   .brain-card.hero { display: flex; align-items: center; gap: 24px; padding: 20px 22px; }
-  .hero .dial { position: relative; flex: none; width: 148px; height: 148px; margin-bottom: 8px; }
-  .hero .dial .brain-ring { width: 148px; height: 148px; }
-  .dial .view { position: absolute; left: 13px; top: 13px; width: 122px; height: 122px; border-radius: 50%; }
-  .dial .frame { fill: none; stroke: var(--b-sheet); stroke-width: 2.6; }
-  .dial .sill { fill: var(--b-sheet); }
-  .hero .dial b { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); padding: 2px 12px; border-radius: 9px; background: var(--b-lamp); color: var(--b-on); font-family: var(--b-serif); font-size: 19px; white-space: nowrap; }
+  .hero .dial { position: relative; flex: none; width: 112px; height: 112px; }
+  .hero .dial .brain-ring { width: 112px; height: 112px; }
+  .hero .dial b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--b-serif); font-size: 25px; white-space: nowrap; }
   .hero h1 { margin: 0 0 2px; font-size: 26px; }
   .hero .brain-chips { margin: 12px 0 0; }
   .pill { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 11px; background: var(--b-wash); font-size: 15px; }
@@ -370,6 +427,7 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   .book { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 3px; padding: 0; border: 0; background: none; color: var(--b-ink); text-align: left; white-space: normal; }
   .book .cover { position: relative; z-index: 1; height: 215px; margin-bottom: 18px; display: grid; place-items: center; overflow: hidden; border-radius: 4px 9px 9px 4px; background: #4d6f58; box-shadow: 4px 0 10px rgba(0, 0, 0, 0.22), inset 7px 0 8px -5px rgba(0, 0, 0, 0.45); }
   .book .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .book .ribbon { position: absolute; right: 16px; top: 0; width: 15px; background: #b5402b; box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.4); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%); }
   .book .cover span { color: #f7f2e2; font-family: var(--b-serif); padding: 12px; text-align: center; }
   .book.new::before { display: none; }
   .book.new .cover span { color: var(--b-lamp); }
@@ -478,7 +536,7 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   &.brain-side button:active, &.brain-side button:hover { background: var(--b-wash); }
 
   /* The page can be much narrower than the screen when the sidebar is pinned or the iPad is split. */
-  &.brain-page { container-type: inline-size; }
+  &.brain-page { container-type: inline-size; position: relative; }
   @container (min-width: 901px) {
   }
   @container (max-width: 940px) {
@@ -504,6 +562,9 @@ textarea.brain-setup.brain-setup { width: 100%; height: 260px; font-size: 18px; 
 textarea.brain-plan.brain-plan { width: 260px; height: 200px; font-size: 18px; }
 textarea.brain-setup.small { height: 110px; }
 .brain-label.wide.wide { grid-column: 1 / -1; margin: 10px 0 0; }
+.brain-klang label { display: grid; grid-template-columns: 26px 110px 1fr; align-items: center; gap: 10px; min-height: 50px; font-size: 18px; }
+.brain-klang label svg { width: 21px; height: 21px; display: block; }
+.brain-klang .brain-btn.wide { margin-top: 18px; }
 .brain-modal .brain-label { color: var(--text-muted); font-size: 15px; margin: 16px 0 6px; }
 .brain-modal .brain-dim { color: var(--text-muted); font-size: 16px; }
 .brain-content { max-height: 40vh; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; margin: 10px 0 12px; }
@@ -587,6 +648,8 @@ input.brain-topics.brain-topics { width: 100%; height: 44px; border-radius: 22px
 .brain-routine.brain-routine .add { display: block; margin: 10px 0 12px; border-style: dashed; }
 
 @keyframes brain-steam { 0% { opacity: 0; transform: translateY(16px) scale(0.7, 0.6); } 35% { opacity: 0.85; } 100% { opacity: 0; transform: translate(7px, -44px) scale(1.7, 1.25) rotate(9deg); } }
+@keyframes brain-fall { to { transform: translateY(300px); } }
+@keyframes brain-flicker { 0% { opacity: 0.5; } 22% { opacity: 0.85; } 41% { opacity: 0.6; } 63% { opacity: 1; } 80% { opacity: 0.7; } 100% { opacity: 0.95; } }
 @keyframes brain-slide { from { opacity: 0; transform: translateX(90px); } }
 
 /* Optional: the rest of Obsidian in the same colours. Everything there is derived from this palette. */

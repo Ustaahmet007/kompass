@@ -40,6 +40,8 @@ export function drawShelf(body: HTMLElement, plugin: BrainPlugin, current: () =>
     if (b?.cover) cover.createEl('img', { attr: { src: b.cover, alt: '' } })
     else { cover.createSpan({ text: f.basename }); missing.push([f, cover]) }
     c.createEl('b', { text: f.basename })
+    // The ribbon hangs as far down as someone has read.
+    if (b?.last && b.pages) cover.createDiv('ribbon').style.height = `${8 + 92 * Math.min(1, b.page / b.pages)}%`
     const pct = b?.pages ? Math.round((b.page / b.pages) * 100) : 0
     c.createDiv({ cls: 'brain-dim', text: b?.last ? `Seite ${b.page} von ${b.pages}` : 'noch nicht begonnen' })
     c.createDiv('meter').createDiv().style.width = `${b?.last ? pct : 0}%`
@@ -57,7 +59,7 @@ export function drawShelf(body: HTMLElement, plugin: BrainPlugin, current: () =>
       try {
         const doc = await openPdf(app, f)
         try { remember(plugin, f, doc.numPages, await thumb(doc)) } finally { await doc.destroy() }
-        if (current()) { el.empty(); el.createEl('img', { attr: { src: s.books[f.path].cover, alt: '' } }) }
+        if (current()) { el.querySelector('span')?.remove(); el.createEl('img', { attr: { src: s.books[f.path].cover, alt: '' } }) }
       } catch (e) { console.warn('Brain: Buch nicht lesbar', f.path, e) }
     }
     if (missing.length) await plugin.saveSettings()

@@ -1,6 +1,8 @@
 import { ItemView, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { LIGHTS, applyLight, lightDefaults, setMode, type Light, type Mode } from './light'
 import { INK_EXT, chooseFiles, cleanName, diaryPath, ensureFolder, iso } from './data'
+import type { Seat, Weather } from './scene'
+import { Klang, klangDefaults, player } from './klang'
 import { DEFAULT_MODEL, MODELS, Talk, getKey, setKey } from './claude'
 import { BackupModal, PdfModal } from './export'
 import { TaskModal } from './form'
@@ -24,6 +26,10 @@ interface Settings {
   startup: boolean
   look: boolean
   light: Light
+  /** Where in the café someone sits, what the weather is like there, and what it sounds like. */
+  seat: Seat
+  weather: Weather
+  klang: Klang
   usage: { month: string; usd: number }
   universe: UniverseSettings
   ink: InkSettings
@@ -50,7 +56,7 @@ interface Settings {
   backup: string
 }
 const defaults = (): Settings => ({
-  model: DEFAULT_MODEL, budget: 5, startup: true, look: true, light: lightDefaults(), usage: { month: '', usd: 0 },
+  model: DEFAULT_MODEL, budget: 5, startup: true, look: true, light: lightDefaults(), seat: 'fenster', weather: 'auto', klang: klangDefaults(), usage: { month: '', usd: 0 },
   universe: { shape: 'universum', bright: 1.2, size: 1, speed: 1, names: true },
   ink: inkDefaults(), chat: [], recent: [], cards: {}, known: { day: '', n: 0, more: 0 }, focus: { end: 0, min: 0, log: {} }, sort: { list: [], undo: [] }, lessons: [], plan: '', given: '', content: {}, routine: routineDefaults(), reading: readingDefaults(), backup: '',
 })
@@ -62,6 +68,8 @@ const PLAN = '%%PLAN%%', FIXED = '%%FIXED%%', FREE = '%%FREE%%'
 const PARTS = ['main.js', 'styles.css', 'manifest.json']
 
 export default class BrainPlugin extends Plugin {
+  /** What is playing, also for the tests. */
+  klang = player
   settings!: Settings
   pdf!: PdfIndex
   talk = new Talk(this)
@@ -90,6 +98,7 @@ export default class BrainPlugin extends Plugin {
 
     applyLight(this)
     this.register(() => document.body.removeClass('brain-look', 'brain-tag', 'brain-nacht', 'brain-abend'))
+    this.register(() => player.stop())
     const again = () => applyLight(this)
     this.registerInterval(window.setInterval(again, 30000))
     this.registerDomEvent(document, 'visibilitychange', again)

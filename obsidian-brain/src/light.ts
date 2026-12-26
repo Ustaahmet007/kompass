@@ -1,4 +1,5 @@
 import { Menu } from 'obsidian'
+import { KlangModal } from './klang'
 import type BrainPlugin from './main'
 
 /** Day, dusk or night: with the sun, like the iPad, or always the same. */
@@ -77,42 +78,17 @@ export function lamp(host: HTMLElement, plugin: BrainPlugin) {
   b.onclick = () => {
     const m = new Menu(), r = b.getBoundingClientRect()
     for (const k of Object.keys(LIGHTS) as Mode[]) m.addItem((i) => i.setTitle(LIGHTS[k][0]).setIcon(LIGHTS[k][1]).setChecked(plugin.settings.light.mode === k).onClick(() => setMode(plugin, k)))
+    m.addSeparator()
+    m.addItem((i) => i.setTitle('Klang im Café').setIcon('volume-2').onClick(() => new KlangModal(plugin).open()))
     m.showAtPosition({ x: r.left, y: r.bottom })
   }
 }
 
-const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join()})`
-const SKY: [number, number[], number[]][] = [ // how high the sun is, colour above, colour at the horizon
-  [-0.35, [22, 30, 48], [48, 56, 78]], [-0.12, [50, 46, 88], [170, 92, 112]], [0, [98, 74, 122], [238, 134, 94]], [0.15, [142, 140, 176], [249, 194, 134]], [0.38, [146, 186, 202], [240, 224, 188]], [1.1, [140, 188, 204], [218, 232, 222]],
-]
 const HOUR = 36e5
-/** What the sky looks like right now, or always the same if someone chose that: `high` is the height of the sun, `k` how far the day is. */
+/** Where the sun is right now, or always the same if someone chose that: `high` is its height, `k` how far the day is. */
 export function heaven(now = new Date()) {
   const [up, down] = sun(now, place()), t = now.getTime(), day = t > up && t < down
   let k = Math.max(0, Math.min(1, (t - up) / (down - up))), high = day ? Math.sin(Math.PI * k) : -Math.min(t < up ? up - t : t - down, 4 * HOUR) / (4 * HOUR)
   if (mode !== 'sonne') [k, high] = light.phase === 'tag' ? [0.4, 0.95] : light.phase === 'abend' ? [0.93, 0.1] : [1, -1]
-  let i = 0
-  while (i < SKY.length - 2 && SKY[i + 1][0] < high) i++
-  const [h0, a0, b0] = SKY[i], [h1, a1, b1] = SKY[i + 1], f = Math.max(0, Math.min(1, (high - h0) / (h1 - h0))), low = Math.max(0, Math.min(1, (high + 0.35) / 0.7))
-  return { k, high, day: high > 0, top: mix(a0, a1, f), low: mix(b0, b1, f), far: mix([44, 54, 66], [138, 168, 148], low), near: mix([32, 42, 44], [98, 134, 104], low), stars: Math.max(0, Math.min(1, (-0.06 - high) / 0.14)) }
-}
-/** The view out of the window at this hour. The plant on the sill grows with what was done today. */
-export function porthole(host: HTMLElement) {
-  const { k, high, day, top, low, far, near, stars: s } = heaven(), x = day ? 16 + 68 * k : 66, y = day ? 62 - 42 * high : 27, id = `s${Math.random().toString(36).slice(2, 8)}`
-  const stars = s > 0.4 ? [[24, 30], [38, 20], [48, 34], [82, 42], [31, 46], [57, 16]].map(([a, b]) => `<circle cx="${a}" cy="${b}" r=".9" fill="#f6ecd2"/>`).join('') : ''
-  const body = day ? `<circle cx="${x}" cy="${y}" r="12" fill="#fbe3a4" opacity=".35"/><circle cx="${x}" cy="${y}" r="7" fill="#f7d27c"/>` : `<circle cx="${x}" cy="${y}" r="6.500" fill="#f4ead0"/><circle cx="${x + 3}" cy="${y - 2}" r="5.800" fill="${top}"/>`
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" class="view" aria-hidden="true"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".72" stop-color="${low}"/></linearGradient><clipPath id="${id}c"><circle cx="50" cy="50" r="50"/></clipPath></defs><g clip-path="url(#${id}c)"><path fill="url(#${id})" d="M0 0h100v100H0z"/>${stars}${body}<path fill="${far}" d="M0 66 20 50l14 9 20-18 19 16 12-7 15 12v40H0z"/><path fill="${near}" d="M0 72c18-9 36-6 52-1s32 3 48-4v35H0z"/><path class="frame" d="M50 0v84M0 44h100"/><path class="sill" d="M0 83h100v17H0z"/><g class="plant"></g><path fill="#b8694a" d="M58 72h20l-2.600 13H60.600z"/><path fill="#cb7d5b" d="M56.500 69.500h23v4h-23z"/></g></svg>`
-  const el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
-  host.prepend(el)
-  const plant = el.querySelector('.plant')!
-  return (p: number) => {
-    const tall = 9 + p * 0.27, n = 2 + Math.floor(p / 17), leaves: string[] = []
-    for (let j = 0; j < n; j++) {
-      const at = 70 - tall * ((j + 1.2) / (n + 0.4)), s = j % 2 ? 1 : -1, len = 9.5 - j * 0.55
-      leaves.push(`<path fill="${j % 3 ? '#4f7f58' : '#669867'}" d="M68 ${at}q${s * len * 0.4} ${-len * 0.75} ${s * len} ${-len * 0.35}q${-s * len * 0.35} ${len * 0.6} ${-s * len} ${len * 0.35}z"/>`)
-    }
-    const top = 70 - tall, bloom = p >= 100 ? [0, 72, 144, 216, 288].map((a) => `<ellipse cx="68" cy="${top - 3.6}" rx="2.300" ry="3.600" fill="#f0c4b0" transform="rotate(${a} 68 ${top})"/>`).join('') + `<circle cx="68" cy="${top}" r="2" fill="#e2a03f"/>` : ''
-    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M68 71V${top}" stroke="#46704e" stroke-width="1.600" fill="none"/>${leaves.join('')}${bloom}</svg>`, 'image/svg+xml')
-    plant.replaceChildren(...Array.from(doc.documentElement.childNodes))
-  }
+  return { k, high }
 }

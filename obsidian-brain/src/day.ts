@@ -1,5 +1,5 @@
 // "Mein Tag": the routine to tick off, the week that arranges itself, and a year of small squares.
-import { porthole } from './light'
+import { SPOTS, Scene, touchable } from './scene'
 import { Menu, Modal, Notice, Setting, setIcon } from 'obsidian'
 import { Task, addDays, addTask, daysUntil, finishTask, iso, noSwipe, parseIso, relDays } from './data'
 import { clock } from './ask'
@@ -18,6 +18,9 @@ export interface DayHost {
   redraw: () => void
   go: (tab: Tab, week?: number) => void
   openTask: (t: Task) => void
+  /** The desk above the page, where a plant grows with the day and the glass fills. */
+  scene: Scene | null
+  read: () => void
 }
 /** What was typed into "Kopf leeren" survives a redraw. */
 let draft = ''
@@ -65,7 +68,7 @@ export async function drawDay(h: DayHost) {
 function today(h: DayHost, day: DayPlan) {
   const { body, plugin } = h, r = plugin.settings.routine, log = tally(r)
   const top = body.createDiv('brain-today')
-  const say = top.createDiv('brain-card hero'), dial = say.createDiv('dial'), fill = ring(dial, log.p, 132, 7), grow = porthole(dial), num = dial.createEl('b')
+  const say = top.createDiv('brain-card hero'), dial = say.createDiv('dial'), fill = ring(dial, log.p, 132, 7), num = dial.createEl('b')
   const info = say.createDiv('brain-grow'), hour = new Date().getHours()
   info.createEl('h1', { text: hour < 11 ? 'Guten Morgen' : hour < 18 ? 'Dein Tag' : 'Guten Abend' })
   const line = info.createDiv('brain-dim'), row = info.createDiv('brain-chips left')
@@ -76,7 +79,7 @@ function today(h: DayHost, day: DayPlan) {
   const count = () => {
     const l = tally(r)
     fill(l.p)
-    grow(l.p)
+    h.scene?.grow(l.p / 100)
     num.setText(`${l.p} %`)
     line.setText(l.p >= 100 ? 'Alles geschafft. Stark!' : l.p >= 70 ? 'Das ist schon ein guter Tag.' : l.p ? 'Weiter so. Ab 70 % ist es ein guter Tag.' : 'Fang mit einer Kleinigkeit an.')
   }
@@ -148,13 +151,17 @@ function today(h: DayHost, day: DayPlan) {
   const wt = w.createDiv('brain-grow')
   wt.createEl('b', { text: 'Wasser' })
   const wn = wt.createDiv('brain-dim')
-  const water = (n: number) => { const l = logOf(r); l.w = Math.max(0, l.w + n); wn.setText(`${l.w} von ${goal} Gläsern`); level.style.height = `${Math.min(100, (l.w / goal) * 100)}%`; if (n) changed() }
+  const water = (n: number) => { const l = logOf(r); l.w = Math.max(0, l.w + n); wn.setText(`${l.w} von ${goal} Gläsern`); h.scene?.drink(l.w / goal); level.style.height = `${Math.min(100, (l.w / goal) * 100)}%`; if (n) changed() }
   for (const [icon, n, name] of [['minus', -1, 'Ein Glas weniger'], ['plus', 1, 'Ein Glas mehr']] as const) {
     const b = w.createEl('button', { cls: `round${n > 0 ? ' main' : ''}`, attr: { 'aria-label': name } })
     setIcon(b, icon)
     b.onclick = () => water(n)
   }
   water(0)
+  if (h.scene) {
+    touchable(h.scene.paint, SPOTS.tisch.glass, 'Ein Glas Wasser trinken', () => water(1))
+    touchable(h.scene.paint, SPOTS.tisch.books, 'Lesen', h.read)
+  }
 
   // What the day holds besides
   const plan = right.createDiv('brain-card')

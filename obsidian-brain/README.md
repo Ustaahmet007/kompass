@@ -1,6 +1,6 @@
 # Brain für Obsidian
 
-Ein Plugin, das Obsidian am iPad zur Zentrale macht: ein Café als Startseite, 3D-Universum in sieben Formen (Universum, Gehirn, Stadt, Baum, Blumenwiese, Lichterkette, Sternbilder), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Aufgaben, Lernkarten und Fokus-Timer.
+Ein Plugin, das Obsidian am iPad zur Zentrale macht: ein gemaltes Café als Startseite, mit eigenen Räumen für Tag, Aufgaben, Lernen und Lesen, 3D-Universum in sieben Formen (Universum, Gehirn, Stadt, Baum, Blumenwiese, Lichterkette, Sternbilder), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Aufgaben, Lernkarten und Fokus-Timer.
 
 ## Am iPad installieren
 
@@ -83,6 +83,21 @@ Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seit
 ## Zentrale: das Café
 
 Du sitzt in einem Café am Fenster, draußen liegt ein See. Auf der Karte steht eine Frage, passend zu Uhrzeit und Stundenplan, und du bestellst in einem Satz, was du brauchst. Dann kommt eine Tasse, und darin ist die Notiz. Passt mehreres, heißt es „Welche Größe?": Je größer die Tasse, desto mehr Seiten, und **frisch** ist das Neueste. Ein Tipp auf den Bildschirm kürzt das Warten ab. Das geht ohne Claude und kostet nichts.
+
+Unten links sind drei runde Knöpfe:
+
+- **Platz:** am Fenster, auf der Terrasse oder oben auf der Galerie.
+- **Wetter:** Regen, Schnee, Nebel oder klar. „Zur Jahreszeit" würfelt jeden Tag etwas Passendes. Es ist nicht das echte Wetter, denn Brain arbeitet offline.
+- **Klang:** Regen, Kaminfeuer, Tassen und Stimmen, jedes mit eigenem Regler. Am Anfang aus, und nach 25 oder 50 Minuten hört es von selbst auf. Brain erzeugt die Klänge selbst, es braucht kein Internet. Den Klang gibt es auch an der Lampe oben rechts, in jedem Raum.
+
+## Die Räume
+
+| Raum | Was sich darin bewegt |
+|---|---|
+| **Mein Tag** | Die Pflanze wächst mit dem, was du abhakst, und das Glas füllt sich. Ein Tipp aufs Glas zählt ein Glas Wasser, ein Tipp auf die Bücher führt zum Lesen. |
+| **Aufgaben** | Das Dringendste hängt als Zettel an der Pinnwand. Erledigtes wird zerknüllt und fliegt in den Korb. Darunter steht die ganze Liste. |
+| **Lernen** | Jeder Test ist ein Stapel Bücher, ein Buch für jeden offenen Schritt im Lernplan. Ein Tipp öffnet den Test. |
+| **Lesen** | Ein Kamin mit Sessel. Das Lesezeichen am Buch hängt so weit herunter, wie du gelesen hast. |
 
 | Du schreibst | Es passiert |
 |---|---|

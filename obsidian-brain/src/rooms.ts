@@ -8,6 +8,7 @@ import { getKey } from './claude'
 import { CardsModal } from './exam'
 import { ContentModal, chosenFiles, examKey, examSubject, isPlanNote, labelOf, planPath } from './plan'
 import { TaskModal, lineInput, taskForm } from './form'
+import { subjectIn } from './when'
 import { Hit, search } from './search'
 import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf, tint } from './lessons'
 import { preview, writeOn } from './ink'
@@ -15,7 +16,9 @@ import { Reader, booksOf, drawShelf } from './book'
 import { Tab, drawDay } from './day'
 import { isFree, planWeek, mondayOf, slotsOn, tally } from './week'
 import { fitCanvas } from './universe'
-import { drawCafe, drawCup } from './cafe'
+import { drawCup } from './cafe'
+import { BALL, SEATS, SPOTS, STACKS, Place, Seat, WEATHERS, Weather, drawScene } from './scene'
+import { KlangModal } from './klang'
 import type BrainPlugin from './main'
 
 export const VIEW_ROOM = 'brain-room'
@@ -106,6 +109,7 @@ export class RoomView extends ItemView {
       if (!(this.contentEl.contains(at) && /^(INPUT|TEXTAREA)$/.test(at!.tagName))) this.draw(true)
     }
     this.registerDomEvent(window, 'brain-light' as keyof WindowEventMap, () => { this.sky?.(); if (this.room === 'mitschriften' && !(this.contentEl.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement!.tagName))) this.draw(true) })
+    this.registerDomEvent(window, 'brain-room' as keyof WindowEventMap, () => { if (!this.practising && !this.contentEl.hasClass('reads')) this.draw(true) })
     this.registerEvent(this.app.metadataCache.on('resolved', changed))
     this.registerEvent(this.app.vault.on('delete', changed))
     this.registerEvent(this.app.vault.on('rename', changed))
@@ -162,7 +166,7 @@ export class RoomView extends ItemView {
       m.showAtMouseEvent(e)
     })
     this.asked = this.practising = false
-    el.removeClass('asked', 'reads')
+    el.removeClass('asked', 'reads', 'scened')
     el.toggleClass('home', this.room === 'zentrale')
     this.body = el.createDiv(`brain-body room-${this.room}`)
     const run = this.run
@@ -171,6 +175,14 @@ export class RoomView extends ItemView {
       console.error('Brain', e)
       if (run === this.run) this.body.createDiv({ cls: 'brain-empty', text: 'Hier ist etwas schiefgegangen. Schließ den Tab und öffne ihn neu.' })
     })
+  }
+  /** The painted room above a page. It scrolls away with it. */
+  private scene(place: Place) {
+    this.contentEl.addClass('scened')
+    const s = drawScene(this.contentEl, this.plugin, place, true)
+    s.view.addClass('top')
+    this.sky = s.sky
+    return s
   }
   private title(t: string, sub: string) {
     this.body.createEl('h1', { text: t })
@@ -307,8 +319,18 @@ export class RoomView extends ItemView {
     }
 
     // You sit at the table. Cups are served on it, and the menu lies in front of you.
-    this.sky = drawCafe(b)
-    const cafe = b.createDiv('brain-cafe')
+    const { seat } = plugin.settings, room = drawScene(b, plugin, seat)
+    this.sky = room.sky
+    const cafe = b.createDiv('brain-cafe'), knobs = cafe.createDiv('brain-knobs')
+    const knob = (icon: string, name: string, fn: (e: MouseEvent) => void) => { const k = knobs.createEl('button', { attr: { 'aria-label': name } }); setIcon(k, icon); k.onclick = fn }
+    const changed = () => { void plugin.saveSettings(); window.dispatchEvent(new Event('brain-room')) }
+    knob('armchair', 'Platz wechseln', () => { const all = Object.keys(SEATS) as Seat[]; plugin.settings.seat = all[(all.indexOf(seat) + 1) % all.length]; changed(); new Notice(SEATS[plugin.settings.seat], 1500) })
+    knob('cloud-sun', 'Wetter', (e) => {
+      const m = new Menu()
+      for (const w of Object.keys(WEATHERS) as Weather[]) m.addItem((i) => i.setTitle(WEATHERS[w][0]).setIcon(WEATHERS[w][1]).setChecked(plugin.settings.weather === w).onClick(() => { plugin.settings.weather = w; changed() }))
+      m.showAtMouseEvent(e)
+    })
+    knob('volume-2', 'Klang', () => new KlangModal(plugin).open())
     const hero = cafe.createDiv('brain-hero')
     hero.createEl('h1', { text: now.say })
     hero.createDiv({ cls: 'brain-dim', text: now.ask })
@@ -438,6 +460,7 @@ export class RoomView extends ItemView {
   // ---------- Mein Tag and Lesen ----------
   private tag(run: number) {
     return drawDay({
+      scene: this.tab === 'heute' ? this.scene('tisch') : null, read: () => void this.go('lesen'),
       body: this.body, plugin: this.plugin, tab: this.tab, week: this.week, current: () => run === this.run,
       redraw: () => { if (run === this.run) this.draw(true) },
       go: (tab, week = 0) => { this.tab = tab; this.week = week; this.draw() },
@@ -451,6 +474,7 @@ export class RoomView extends ItemView {
       this.reader = new Reader(this.body, plugin, reading, () => { this.reading = null; this.draw() })
       return this.reader.open()
     }
+    this.scene('kamin')
     const min = Math.round((plugin.settings.reading.log[iso()] ?? 0) / 60)
     this.title('Lesen', booksOf(plugin).length ? `Heute ${plural(min, 'Minute', 'Minuten')} gelesen. Tipp ein Buch an, du machst dort weiter, wo du warst.` : 'Leg Bücher als PDF ins Regal. Freie Klassiker auf Deutsch gibt es zum Beispiel bei Project Gutenberg.')
     drawShelf(this.body, plugin, () => run === this.run, (f) => { this.reading = f; this.draw() }, () => { if (run === this.run) this.draw() })
@@ -645,9 +669,44 @@ export class RoomView extends ItemView {
   }
 
   // ---------- Aufgaben ----------
+  /** The board: the most urgent tasks as notes on cork. A finished one is crumpled up and lands in the basket. */
+  private board(tasks: Task[]) {
+    const { paint } = this.scene('pinn'), [[x0, y1], [x1, y0]] = SPOTS.pinn.board, box = paint.createDiv('brain-board')
+    box.setCssStyles({ left: `${x0}%`, top: `${y0}%`, width: `${x1 - x0}%`, height: `${y1 - y0}%` })
+    const names = subjects(this.app), day = (t: Task) => (t.due ? daysUntil(t.due) : 999)
+    for (const t of [...tasks].sort((a, b) => day(a) - day(b)).slice(0, 14)) {
+      const n = box.createDiv('note'), h = parseInt(hash(t.text), 36), s = subjectIn(t.text, names), d = day(t)
+      n.style.setProperty('--turn', `${(h % 50) / 10 - 2.5}deg`)
+      tint(this.app, n, s)
+      if (!s) n.addClass('plain')
+      n.createEl('a', { text: t.text || 'Ohne Text' }).onclick = () => this.openTask(t)
+      n.createDiv({ cls: d < 1 ? 'late' : '', text: t.due ? relDays(d) : '' })
+      const b = n.createEl('button', { attr: { 'aria-label': 'Erledigt' } })
+      setIcon(b, 'check')
+      b.onclick = async () => {
+        const { run } = this
+        b.disabled = true
+        if (await finishTask(this.app, t)) {
+          const p = paint.getBoundingClientRect(), r = n.getBoundingClientRect(), [bx, by] = SPOTS.pinn.basket, ball = paint.createEl('img', { cls: 'ball', attr: { src: BALL, alt: '' } })
+          const x = r.left - p.left + r.width / 2, y = r.top - p.top + r.height / 2, dx = (bx / 100) * p.width - x, dy = (by / 100) * p.height - y
+          ball.setCssStyles({ left: `${x}px`, top: `${y}px` })
+          n.addClass('gone')
+          ball.animate([{ transform: 'translate(-50%, -50%) scale(1.5)', opacity: 0 }, { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.28 }, { transform: `translate(calc(-50% + ${dx * 0.55}px), calc(-50% + ${Math.min(0, dy) * 0.4 - 46}px)) scale(0.85) rotate(200deg)`, offset: 0.62 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.7) rotate(420deg)`, opacity: 1 }], { duration: 850, easing: 'ease-in', fill: 'forwards' })
+        } else new Notice('Die Notiz hat sich geändert. Die Liste wird neu geladen.')
+        window.setTimeout(() => { if (run === this.run) this.draw(true) }, 1000)
+      }
+    }
+    // Two rows fit. How many notes that is depends on how the iPad is held.
+    const fit = () => { const cols = getComputedStyle(box).gridTemplateColumns.split(' ').length; box.findAll('.note').forEach((n, i) => n.toggle(i < cols * 2)) }
+    const watch = new ResizeObserver(fit)
+    watch.observe(box)
+    this.md.register(() => watch.disconnect())
+    if (!tasks.length) box.createDiv({ cls: 'note plain free', text: 'Alles erledigt!' })
+  }
   private async aufgaben(run: number) {
     const tasks = await openTasks(this.app)
     if (run !== this.run) return
+    this.board(tasks)
     this.title('Aufgaben', 'Alle offenen Kästchen aus deinen Notizen.')
     taskForm(this.body, this.plugin, () => this.draw())
     const group = (name: string, list: Task[]) => {
@@ -735,6 +794,7 @@ export class RoomView extends ItemView {
     const exam = exams.find((t) => examKey(t) === this.exam)
     if (exam) return this.test(exam, tasks, all)
     this.exam = null
+    this.stacks(exams, tasks)
     this.title('Lernen', 'Trag einen Test ein und sag, was drankommt. Brain teilt das Lernen auf die Tage bis dahin auf.')
     this.body.createDiv('brain-chips left').createEl('button', { cls: 'main', text: 'Test eintragen' }).onclick = () => this.plugin.exam()
     if (!exams.length) this.body.createDiv('brain-card').createDiv({ cls: 'brain-dim', text: 'Kein Test eingetragen.' })
@@ -750,6 +810,20 @@ export class RoomView extends ItemView {
     const near = new Map<string, string>()
     for (const t of exams) { const s = examSubject(this.app, t); if (s && !(near.get(s)! <= t.due!)) near.set(s, t.due!) }
     this.practise(all, false, near)
+  }
+  /** The library: a pile of books for each of the next tests. It gets lower with every step of the plan that is done. */
+  private stacks(exams: Task[], tasks: Task[]) {
+    const row = this.scene('bib').view.createDiv('brain-stacks'), k = 0.36
+    for (const t of exams.slice(0, 4)) {
+      const plan = planPath(this.app, t), left = tasks.filter((x) => x.file.path === plan).length, known = !!this.plugin.settings.content[examKey(t)]
+      const n = known ? Math.max(1, Math.min(8, left)) : 8, s = SPOTS.stacks[n - 1], b = row.createEl('button', { attr: { 'data-books': String(n) } })
+      tint(this.app, b, examSubject(this.app, t))
+      b.createDiv('pile').createEl('img', { attr: { src: STACKS[n - 1], alt: '', draggable: 'false' } }).setCssStyles({ width: `${s.w * k}px`, height: `${s.h * k}px`, marginLeft: `${-s.x * k}px` })
+      const tag = b.createDiv('label')
+      tag.createEl('b', { text: t.text })
+      tag.createDiv({ cls: 'brain-dim', text: `${relDays(daysUntil(t.due!))}${known ? ` · ${left ? `noch ${left}` : 'fertig'}` : ''}` })
+      b.onclick = () => { this.exam = examKey(t); this.draw() }
+    }
   }
   private test(t: Task, tasks: Task[], all: Card[]) {
     const { app, plugin } = this, subject = examSubject(app, t), content = plugin.settings.content[examKey(t)], pick = () => new ContentModal(plugin, t, () => this.draw()).open(), left = daysUntil(t.due!)

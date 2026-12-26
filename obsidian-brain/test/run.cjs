@@ -1052,6 +1052,135 @@ const parts = {
     ok('Stufen, Serie, Jahr, eigene Schritte und Ferien')
   },
 
+  async zimmer({ pg, ok, shot, cmd, pause }) {
+    const day = (n) => pg.evaluate((n) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv'), n)
+    const [d0, d1, d9] = [await day(-1), await day(1), await day(9)]
+    await pg.evaluate(async ([d0, d1, d9]) => {
+      for (const s of ['Mathe', 'Physik']) { await app.vault.createFolder(s); await app.vault.create(`${s}/${s}.md`, `# ${s}`) }
+      await app.vault.create('Aufgaben.md', `- [ ] Irgendwann aufräumen\n- [ ] HÜ Mathe Nr. 5 📅 ${d1}\n- [ ] Physik Test #test 📅 ${d9}\n- [ ] Oma anrufen 📅 ${d0}\n`)
+      brain.settings.weather = 'klar'
+    }, [d0, d1, d9])
+    await pause(1800)
+    await cmd('raum-zentrale')
+    // Another seat, and the weather outside.
+    const view = () => pg.evaluate(() => [...document.querySelector('.room-zentrale .brain-view').classList].pop())
+    assert.equal(await view(), 'fenster')
+    for (const s of ['terrasse', 'oben', 'fenster', 'terrasse']) { await pg.click('[aria-label="Platz wechseln"]'); await pause(300); assert.equal(await view(), s) }
+    assert.equal(await pg.locator('.outside').count(), 0)
+    await pg.click('[aria-label="Wetter"]')
+    await pg.click('.menu-item:has-text("Regen")')
+    await pg.waitForSelector('.outside.regen .fall.near', { state: 'attached' })
+    assert.deepEqual(await pg.evaluate(() => [brain.settings.seat, brain.settings.weather, getComputedStyle(document.querySelector('.outside')).clipPath.startsWith('polygon')]), ['terrasse', 'regen', true])
+    // By itself it fits the season and stays the same all day.
+    const auto = await pg.evaluate(async () => {
+      const Real = Date, seen = { jan: new Set(), jul: new Set() }
+      brain.settings.weather = 'auto'
+      for (const [m, k] of [['01', 'jan'], ['07', 'jul']]) for (let i = 10; i < 28; i++) {
+        window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(`2027-${m}-${i}T13:00:00`) } }
+        window.dispatchEvent(new Event('brain-room'))
+        await new Promise((f) => setTimeout(f, 110))
+        seen[k].add([...(document.querySelector('.outside')?.classList ?? ['', 'klar'])].pop())
+      }
+      window.Date = Real
+      brain.settings.weather = 'klar'
+      return [[...seen.jan].sort(), [...seen.jul].sort()]
+    })
+    assert(auto[0].includes('schnee') && auto[0].includes('klar') && !auto[1].includes('schnee') && auto[1].includes('regen'), JSON.stringify(auto))
+    ok('drei Plätze im Café, das Wetter passt zur Jahreszeit oder ist gewählt')
+
+    // The desk
+    await cmd('raum-tag')
+    const desk = () => pg.evaluate(() => { const l = document.querySelector('.brain-view.tisch .light:not(.off)'), p = l.querySelector('.plant'); return { plant: p.style.display === 'none' ? '' : p.src.slice(-60), water: parseFloat(/inset\((.*?)%/.exec(l.querySelector('.drink').style.clipPath)[1]), text: document.querySelector('.water .brain-dim').textContent } })
+    await pg.waitForSelector('.brain-view.tisch')
+    const a = await desk()
+    assert(a.plant === '' && a.water === 100 && a.text.startsWith('0 von'), JSON.stringify(a))
+    await pg.click('[aria-label="Ein Glas Wasser trinken"]')
+    const b = await desk()
+    assert(b.text.startsWith('1 von') && b.water < 100, JSON.stringify(b))
+    for (let i = 0; i < 3; i++) await pg.click('[aria-label="Ein Glas Wasser trinken"]')
+    const c = await desk()
+    assert(c.water < b.water, JSON.stringify([b, c]))
+    await pg.evaluate(() => document.querySelectorAll('.brain-check-all').forEach((x) => x.click()))
+    const full = await desk()
+    assert(full.plant && full.plant !== c.plant, 'Pflanze wächst')
+    await shot('schreibtisch')
+    await pg.click('.brain-view [aria-label="Lesen"]')
+    await pg.waitForSelector('.brain-view.kamin .fire', { state: 'attached' })
+    ok('am Schreibtisch wächst die Pflanze, ein Tipp aufs Glas zählt, die Bücher führen zum Lesen')
+
+    // The library. The plan is written anew once a day.
+    await pg.evaluate(async (d9) => { brain.settings.content[`Physik Test|${d9}`] = { files: [], topics: 'Optik, Wellen, Schwingungen, Doppler', from: 'Aufgaben.md' }; brain.planned = ''; await brain.keepPlans() }, d9)
+    await pause(1500)
+    await cmd('raum-lernen')
+    await pg.waitForSelector('.brain-stacks button')
+    const pile = () => pg.evaluate(() => [...document.querySelectorAll('.brain-stacks button')].map((x) => [x.dataset.books, x.innerText.replace(/\n+/g, ' ')]))
+    // As many books as open steps in the plan.
+    const plan = `Physik/Lernplan Physik Test ${d9}.md`, steps = () => pg.evaluate(async (p) => (await app.vault.adapter.read(p)).split('\n').filter((l) => l.startsWith('- [ ]')).length, plan)
+    const n = await steps()
+    assert(n > 2, String(n))
+    assert.deepEqual(await pile(), [[String(n), `Physik Test in 9 Tagen · noch ${n}`]])
+    await pg.evaluate((p) => app.vault.process(app.vault.getAbstractFileByPath(p), (t) => t.replace('- [ ]', '- [x]')), plan)
+    await pause(1500)
+    await cmd('raum-zentrale')
+    await cmd('raum-lernen')
+    await pg.waitForSelector(`.brain-stacks button[data-books="${n - 1}"]`)
+    await pg.click('.brain-stacks button')
+    await pg.waitForSelector('.room-lernen h1:has-text("Physik Test")')
+    assert.equal(await pg.locator('.brain-view.bib').count(), 0)
+    ok('in der Bibliothek wird der Stapel mit jedem Lernschritt kleiner')
+
+    // The board
+    await cmd('raum-aufgaben')
+    await pg.waitForSelector('.brain-board .note')
+    await pause(300)
+    const notes = () => pg.evaluate(() => [...document.querySelectorAll('.brain-board .note')].filter((n) => n.style.display !== 'none').map((n) => n.querySelector('a').textContent))
+    const list = await notes()
+    assert.equal(list[0], 'Oma anrufen')
+    assert.equal(list.at(-1), 'Irgendwann aufräumen')
+    await shot('pinnwand')
+    await pg.click('.brain-board .note:first-child button')
+    await pg.waitForSelector('.brain-view .ball', { state: 'attached' })
+    await pause(1500)
+    assert(/- \[x\] Oma anrufen/.test(await pg.evaluate(() => app.vault.adapter.read('Aufgaben.md'))))
+    assert(!(await notes()).includes('Oma anrufen') && (await notes()).length === list.length - 1)
+    for (const [w, h] of [[1180, 820], [820, 1180], [640, 900]]) {
+      await pg.setViewportSize({ width: w, height: h })
+      await pause(300)
+      const over = await pg.evaluate(() => { const b = document.querySelector('.brain-board').getBoundingClientRect(), v = document.querySelector('.brain-view').getBoundingClientRect(), el = document.querySelector('.brain-page'); return [...document.querySelectorAll('.brain-board .note')].filter((n) => n.style.display !== 'none').map((n) => n.getBoundingClientRect()).every((r) => r.bottom <= b.bottom + 6 && r.right <= Math.min(b.right, v.right) + 6 && r.left >= v.left - 6) && el.scrollWidth <= el.clientWidth })
+      assert(over, `Zettel ragen hinaus bei ${w}×${h}`)
+    }
+    await pg.setViewportSize({ width: 1180, height: 820 })
+    ok('auf der Pinnwand hängt das Dringendste, Erledigtes fliegt in den Korb')
+
+    // The sounds
+    await pg.click('.brain-lamp')
+    await pg.click('.menu-item:has-text("Klang im Café")')
+    const loud = () => pg.evaluate(async () => { let m = 0; for (let i = 0; i < 12; i++) { await new Promise((f) => setTimeout(f, 60)); const d = new Float32Array(2048); brain.klang.meter.getFloatTimeDomainData(d); m = Math.max(m, ...d.map(Math.abs)) } return m })
+    assert.equal(await pg.evaluate(() => brain.klang.on), false)
+    await pg.click('.brain-klang .main.wide')
+    await pause(1800)
+    const all = await loud()
+    assert(all > 0.01 && all < 1, `Pegel ${all}`)
+    const only = {}
+    for (const s of ['regen', 'feuer', 'tassen', 'stimmen']) {
+      await pg.evaluate((s) => { for (const k of Object.keys(brain.settings.klang.vol)) brain.klang.volume(k, k === s ? 80 : 0) }, s)
+      await pause(700)
+      // Cups only clink now and then.
+      for (let i = 0; i < (s === 'tassen' ? 16 : 1) && !(only[s] > 0.002); i++) only[s] = await loud()
+    }
+    assert(Object.values(only).every((x) => x > 0.002 && x < 1), JSON.stringify(only))
+    await pg.evaluate(() => { for (const k of Object.keys(brain.settings.klang.vol)) brain.klang.volume(k, 0) })
+    await pause(900)
+    assert(await loud() < 0.001)
+    // It goes on in other rooms and ends by itself.
+    await pg.keyboard.press('Escape')
+    await cmd('raum-zentrale')
+    assert.equal(await pg.evaluate(() => brain.klang.on), true)
+    await pg.evaluate(() => { brain.klang.end = Date.now() - 1 })
+    await pause(500)
+    assert.equal(await pg.evaluate(() => brain.klang.on), false)
+    ok('Regen, Feuer, Tassen und Stimmen klingen einzeln und hören von selbst auf')
+  },
   async licht({ pg, ok, shot, cmd, pause }) {
     const at = (t) => pg.evaluate((t) => { window.RealDate ??= Date; window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t) } static now() { return new RealDate(t).getTime() } }; document.dispatchEvent(new Event('visibilitychange')) }, t)
     const now = () => pg.evaluate(() => ['brain-tag', 'brain-nacht', 'theme-light', 'theme-dark'].filter((c) => document.body.hasClass(c)).join(' '))
@@ -1069,7 +1198,7 @@ const parts = {
     // The painted room goes through the day with the sun, in many small steps. The colours follow slowly.
     await cmd('raum-zentrale')
     await pg.waitForSelector('.brain-view img')
-    const raum = async (t) => { await at(t); await pause(5300); return pg.evaluate(() => { const [d, a, n] = document.querySelectorAll('.brain-view img'); return { loaded: [d, a, n].every((x) => x.naturalWidth === 1800), abend: +a.style.opacity, nacht: +n.style.opacity, off: [d, a, n].map((x) => x.hasClass('off')) } }) }
+    const raum = async (t) => { await at(t); await pause(5300); return pg.evaluate(() => { const [d, a, n] = document.querySelectorAll('.brain-view .light'); return { loaded: [d, a, n].every((x) => x.hasClass('off') || x.querySelector('img').naturalWidth === 1800), abend: +a.style.opacity, nacht: +n.style.opacity, off: [d, a, n].map((x) => x.hasClass('off')) } }) }
     assert.deepEqual(await raum('2026-12-25T10:00Z'), { loaded: true, abend: 0, nacht: 0, off: [false, true, true] })
     const spaet = await raum('2026-12-25T13:35Z'), rot = await raum('2026-12-25T14:10Z')
     assert(spaet.abend > 0.05 && spaet.abend < rot.abend && rot.abend > 0.6 && spaet.nacht === 0, JSON.stringify([spaet, rot]))
