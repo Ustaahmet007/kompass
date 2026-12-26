@@ -6,7 +6,7 @@
 @font-face { font-family: "Brain Sans"; font-weight: 700; font-display: swap; src: url("./fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); }
 
 /*
- * A café. By day the sun falls through a window onto oat-coloured walls, in the evening the lamps are on.
+ * A café. Oat and green by day, plum when the sun goes down, coffee and lamplight at night.
  * --ts and --tl make the colour of a subject (--h) fit the light.
  */
 body { --b-sans: "Brain Sans", "Avenir Next", system-ui, sans-serif; --b-serif: "Brain Serif", Georgia, serif; }
@@ -15,14 +15,12 @@ body.brain-tag {
   --b-ink: #33241b; --b-soft: #574437; --b-dim: #6b5647; --b-line: rgba(92, 62, 38, 0.17);
   --b-lamp: #3b6450; --b-on: #fbf8ee; --b-wash: rgba(59, 100, 80, 0.14); --b-good: #4c8a5f; --b-warn: #a94f24; --b-on-warn: #fff6ea; --b-on-tone: #fdfcf6;
   --ts: 36%; --tl: 38%; --b-shadow: 0 1px 2px rgba(78, 52, 32, 0.1), 0 10px 26px rgba(78, 52, 32, 0.11); --b-scheme: light;
-  --c-tile: #6f9482; --c-grout: #86a797; --c-wood: #a9744a; --c-top: #c08c5d; --c-edge: #8a5a37; --c-steel: #d9d5ca; --c-deep: #57504a; --c-shine: 0;
 }
 body.brain-nacht {
   --b-wall: #2c2019; --b-wall-2: #1e1510; --b-sheet: #3a2b22; --b-raise: #4a392d; --b-sink: #281c16;
   --b-ink: #f8ecd9; --b-soft: #ddccb6; --b-dim: #b9a58f; --b-line: rgba(255, 226, 186, 0.13);
   --b-lamp: #ecb55f; --b-on: #2d1b08; --b-wash: rgba(236, 181, 95, 0.16); --b-good: #a5c28d; --b-warn: #f09a68; --b-on-warn: #2c1405; --b-on-tone: #20160f;
   --ts: 42%; --tl: 69%; --b-shadow: 0 1px 0 rgba(255, 236, 196, 0.05) inset, 0 12px 30px rgba(0, 0, 0, 0.28); --b-scheme: dark;
-  --c-tile: #2f4a3f; --c-grout: #3a574b; --c-wood: #5c3c27; --c-top: #7d5436; --c-edge: #40291a; --c-steel: #a39a8c; --c-deep: #2d2621; --c-shine: 0.42;
 }
 /* The sun is going down: plum above, apricot at the horizon. */
 body.brain-abend {
@@ -30,7 +28,6 @@ body.brain-abend {
   --b-ink: #fff0dc; --b-soft: #f0dbcd; --b-dim: #d6bfbc; --b-line: rgba(255, 226, 200, 0.17);
   --b-lamp: #ffb46a; --b-on: #351b08; --b-wash: rgba(255, 180, 106, 0.18); --b-good: #c6d394; --b-warn: #ffa37e; --b-on-warn: #351407; --b-on-tone: #2a1c30;
   --ts: 46%; --tl: 74%; --b-shadow: 0 1px 0 rgba(255, 226, 200, 0.06) inset, 0 12px 30px rgba(30, 12, 32, 0.32);
-  --c-tile: #6b5478; --c-grout: #7b6388; --c-wood: #7c4a3f; --c-top: #a86a4e; --c-edge: #57322f; --c-steel: #cbb3ae; --c-deep: #43303f; --c-shine: 0.36;
 }
 /* When the hour changes the light, the colours take their time. For that they have to be known as colours. */
 @property --b-wall { syntax: "<color>"; inherits: true; initial-value: #000; }
@@ -43,14 +40,7 @@ body.brain-abend {
 @property --b-dim { syntax: "<color>"; inherits: true; initial-value: #000; }
 @property --b-lamp { syntax: "<color>"; inherits: true; initial-value: #000; }
 @property --b-on { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-tile { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-grout { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-wood { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-top { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-edge { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-steel { syntax: "<color>"; inherits: true; initial-value: #000; }
-@property --c-deep { syntax: "<color>"; inherits: true; initial-value: #000; }
-body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-raise 5s, --b-sink 5s, --b-ink 5s, --b-soft 5s, --b-dim 5s, --b-lamp 5s, --b-on 5s, --c-tile 5s, --c-grout 5s, --c-wood 5s, --c-top 5s, --c-edge 5s, --c-steel 5s, --c-deep 5s; }
+body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-raise 5s, --b-sink 5s, --b-ink 5s, --b-soft 5s, --b-dim 5s, --b-lamp 5s, --b-on 5s; }
 .brain-app, .modal.brain-sheet {
   --text-normal: var(--b-ink); --text-muted: var(--b-dim); --text-faint: var(--b-dim); --background-modifier-border: var(--b-line);
   --interactive-accent: var(--b-lamp); --interactive-accent-hover: var(--b-lamp); --text-on-accent: var(--b-on); --background-modifier-form-field: var(--b-sink); --interactive-normal: var(--b-raise); --interactive-hover: var(--b-raise);
@@ -134,111 +124,65 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   .brain-abend & .brain-air .sun { opacity: 0.6; }
   .brain-nacht & .brain-lamp .bulb { fill: #ffe6a6; filter: drop-shadow(0 3px 7px rgba(255, 210, 120, 0.95)); }
   .brain-nacht & .brain-lamp .shade { fill: #4d8060; }
-  .brain-body.room-zentrale { position: relative; z-index: 1; display: flex; flex-direction: column; max-width: none; min-height: calc(100% - 62px); padding: 0; }
-  .brain-start { width: calc(100% - 40px); max-width: 1160px; margin: 12px auto 0; }
+  .brain-body.room-zentrale { position: relative; z-index: 1; display: flex; flex-direction: column; max-width: none; min-height: calc(100% - 60px); padding: 0; }
+  .brain-start { position: relative; z-index: 1; width: calc(100% - 40px); max-width: 1160px; margin: 12px auto 0; }
   .brain-body.room-zentrale { overflow-x: clip; }
 
   /* ---------- the café ---------- */
-  .brain-cafe { position: relative; flex: 1; display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); min-height: 330px; max-height: 620px; width: 100%; max-width: 1240px; margin: auto auto 0; padding: 0 20px; }
-  .brain-cafe::before { content: ""; position: absolute; bottom: 0; left: -100vw; right: -100vw; height: 34%; z-index: -1; border-top: 7px solid var(--c-edge);
-    background: linear-gradient(var(--c-grout) 2px, transparent 2px) 0 0 / 100% 27px, linear-gradient(90deg, var(--c-grout) 2px, transparent 2px) 0 0 / 54px 54px, var(--c-tile); }
-  .brain-cafe > svg { width: 100%; height: 100%; min-height: 0; position: absolute; inset: 0 auto 0 20px; width: calc(46% - 20px); overflow: visible; }
-  .brain-cafe .stars { fill: #fbf0d6; }
-  .brain-cafe .sun { fill: #ffd489; }
-  .brain-cafe .moon { fill: #f6ecd4; }
-  .brain-cafe .town { fill: #6b5563; opacity: 0.75; }
-  .brain-cafe .lit { fill: #ffd98c; }
-  .brain-cafe .frame { fill: none; stroke: var(--c-edge); stroke-width: 7; }
-  .brain-cafe .wood { fill: var(--c-edge); }
-  .brain-cafe .cord { stroke: var(--b-dim); stroke-width: 2; }
-  .brain-cafe .shine { opacity: var(--c-shine); }
-  .brain-cafe .bulb { fill: #ffe9b8; }
-  .brain-cafe .shade { fill: #3f6b56; }
-  .brain-cafe .steel { fill: var(--c-steel); }
-  .brain-cafe .green, .brain-cafe .apron, .brain-cafe .pocket { fill: #3f6b56; }
-  .brain-cafe .deep { fill: var(--c-deep); }
-  .brain-cafe .dark { fill: #2e2723; }
-  .brain-cafe .gauge { fill: #fbf6ea; stroke: #2e2723; stroke-width: 2; }
-  .brain-cafe .needle { stroke: #b4502c; stroke-width: 2; stroke-linecap: round; }
-  .brain-cafe .lamp { fill: #7d776c; }
-  .brain-cafe .cupw { fill: #fbf6ea; stroke: rgba(70, 46, 30, 0.22); stroke-width: 1.5; }
-  .brain-cafe .pour { stroke: #5b3520; stroke-width: 5; stroke-dasharray: 26; stroke-dashoffset: 26; fill: none; }
-  .brain-cafe .puff, .cup .steam { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0; }
-  .brain-cafe .hair { fill: #4b2e22; }
-  .brain-cafe .hairline { fill: none; stroke: #6b4534; stroke-width: 3; stroke-linecap: round; }
-  .brain-cafe .pencil { stroke: #e2a94a; stroke-width: 5; stroke-linecap: round; }
-  .brain-cafe .skin { fill: #ecbd98; }
-  .brain-cafe .shade-skin { fill: #d9a27c; }
-  .brain-cafe .shirt { fill: #f4ead8; }
-  .brain-cafe .collar { fill: #fffaf0; stroke: #dccbb2; stroke-width: 1.5; stroke-linejoin: round; }
-  .brain-cafe .strap { stroke: #3f6b56; stroke-width: 11; }
-  .brain-cafe .pocket { stroke: #305444; stroke-width: 2.5; }
-  .brain-cafe .heart { fill: #f1d9a8; }
-  .brain-cafe .gold { fill: #e2b04f; }
-  .brain-cafe .brow { fill: none; stroke: #4b2e22; stroke-width: 3.2; stroke-linecap: round; }
-  .brain-cafe .eyes { fill: #33211a; transform-origin: 334px 195px; animation: brain-blink 5.2s infinite; }
-  .brain-cafe .glint { fill: #fff; }
-  .brain-cafe .nose { fill: none; stroke: #cf9470; stroke-width: 2.4; stroke-linecap: round; }
-  .brain-cafe .blush { fill: #e58f76; opacity: 0.42; }
-  .brain-cafe .mouth.calm { fill: none; stroke: #a5523f; stroke-width: 3.2; stroke-linecap: round; }
-  .brain-cafe .mouth.happy { fill: #a5463a; opacity: 0; }
-  .brain-cafe .sleeve { fill: none; stroke: #e9dcc5; stroke-width: 35; stroke-linecap: round; stroke-linejoin: round; }
-  .brain-cafe .fore { stroke: #ecbd98; stroke-width: 22; stroke-linecap: round; }
-  .brain-cafe .arm { transition: opacity 0.18s; }
-  .brain-cafe .arm.work, .brain-cafe .arm.give { opacity: 0; }
-  .brain-cafe .head { transform-origin: 334px 250px; transition: transform 0.45s; animation: brain-breathe 4.6s ease-in-out infinite; }
-  .brain-cafe.listens .head { transform: rotate(4deg); animation: none; }
-  .brain-cafe.brews .head { transform: rotate(-7deg) translateX(-5px); animation: none; }
-  .brain-cafe.brews .arm.rest.left, .brain-cafe.gives .arm.rest.right { opacity: 0; }
-  .brain-cafe.brews .arm.work, .brain-cafe.gives .arm.give { opacity: 1; }
-  .brain-cafe.brews .lamp { fill: #ffb84d; }
-  .brain-cafe.brews .pour { animation: brain-pour 1.1s 0.15s ease-in-out both; }
-  .brain-cafe.brews .puff { animation: brain-steam 1.2s 0.2s ease-out infinite; }
-  .brain-cafe.brews .puff:nth-child(2) { animation-delay: 0.45s; }
-  .brain-cafe.gives .mouth.happy { opacity: 1; }
-  .brain-cafe.gives .mouth.calm { opacity: 0; }
+  &.home .brain-nav { background: var(--b-wall); padding-bottom: 8px; }
+  &.home .brain-air .wall { display: none; }
+  .brain-view { position: absolute; inset: 0; overflow: hidden; container-type: size; background: #3a2416; }
+  /* As large as it takes to fill the page, always the same piece of the room. */
+  .brain-view .paint { position: absolute; left: 50%; width: max(100cqw, 150cqh); aspect-ratio: 3 / 2; top: calc((100cqh - max(66.667cqw, 100cqh)) * 0.33); transform: translateX(-50%); }
+  .brain-view img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; border-radius: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
+  .brain-view img.off { visibility: hidden; }
+  .steam { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+  .steam div { position: absolute; left: -9px; bottom: 0; width: 18px; height: 54px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 250, 240, 0.62), transparent); filter: blur(4px); opacity: 0; animation: brain-steam 5.4s ease-in-out infinite; }
+  .steam div:nth-child(2) { left: -17px; animation-delay: -1.8s; }
+  .steam div:nth-child(3) { left: 0; animation-delay: -3.6s; }
+  .brain-view .steam { left: 47.300%; top: 57.200%; }
+  .brain-cafe { position: relative; flex: 1; display: flex; justify-content: flex-end; width: 100%; max-width: 1400px; min-height: 330px; margin: 0 auto; padding: 0 20px; }
 
-  /* What she says. The tip of the bubble points at her. */
-  .brain-hero.brain-hero { position: relative; grid-column: 2; align-self: start; width: 100%; max-width: 620px; margin: 8px 0 14px 6px; padding: 20px 24px 14px; border-radius: 26px; background: var(--b-sheet); box-shadow: var(--b-shadow); text-align: left; }
-  .brain-hero::before { content: ""; position: absolute; left: -23px; top: 30px; width: 26px; height: 30px; background: var(--b-sheet); clip-path: polygon(100% 0, 100% 100%, 0 78%); }
-  .brain-hero h1 { font-size: 32px; margin: 0 0 4px; text-wrap: balance; }
-  .brain-hero > .brain-dim { font-size: 18px; color: var(--b-soft); margin-bottom: 12px; }
+  /* The card with the question. */
+  .brain-hero.brain-hero { position: relative; align-self: flex-start; width: 100%; max-width: 536px; margin: 16px 0 14px; padding: 18px 20px 10px; border-radius: 20px; background: color-mix(in srgb, var(--b-sheet) 93%, transparent); box-shadow: 0 14px 40px rgba(30, 14, 6, 0.34); text-align: left; }
+  .brain-hero h1 { font-size: 29px; margin: 0 0 3px; text-wrap: balance; }
+  .brain-hero > .brain-dim { font-size: 17px; color: var(--b-soft); margin-bottom: 12px; }
   .brain-hero > .brain-dim:empty { display: none; }
-  .brain-hero .brain-input { background: var(--b-sink); box-shadow: none; border-color: var(--b-line); }
-  .brain-hero .brain-chips { justify-content: flex-start; margin-bottom: 6px; }
-  .brain-answer:not(:empty) { padding: 2px 0 4px; }
+  .brain-hero .brain-input { background: var(--b-sink); box-shadow: none; border-color: var(--b-line); margin-bottom: 12px; }
+  .brain-hero .brain-chips { justify-content: flex-start; margin-bottom: 8px; }
+  .brain-answer:not(:empty) { padding: 2px 0 2px; }
   &.asked .brain-deck, &.asked .brain-hero > .brain-chips, &.asked .brain-hero .brain-input { display: none; }
 
-  /* The counter: a slab of wood, and its front carries the menu. */
-  .brain-counter { position: relative; padding: 32px 20px calc(16px + env(safe-area-inset-bottom)); min-height: 218px; background: linear-gradient(var(--c-top) 0 15px, var(--c-edge) 15px 19px, transparent 19px), repeating-linear-gradient(90deg, transparent 0 116px, color-mix(in srgb, var(--c-edge) 55%, transparent) 116px 118px), var(--c-wood); }
-  .brain-order { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 168px); justify-content: center; gap: 10px; max-width: 1200px; margin: 0 auto; padding-left: 46%; }
+  /* What lies in front of you on the table: the menu, or the cups with their labels. */
+  .brain-counter { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .brain-order { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 176px); justify-content: center; gap: 10px; width: 100%; max-width: 1200px; margin: 0 auto; }
   .brain-order:empty { display: none; }
-  .brain-order:has(> :only-child) { justify-content: start; }
-  .brain-found.brain-found { position: relative; display: block; width: 100%; min-height: 96px; padding: 10px 10px 12px; border: 0; border-radius: 12px; background: var(--b-sheet); color: var(--b-ink); box-shadow: var(--b-shadow); text-align: center; white-space: normal; transition: opacity 0.25s; }
+  /* Beside the cup that is already yours. */
+  .brain-order { padding-left: 300px; }
+  .brain-found.brain-found { position: relative; display: block; width: 100%; min-height: 88px; padding: 12px 10px 10px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--b-sheet) 95%, transparent); color: var(--b-ink); box-shadow: 0 8px 22px rgba(30, 14, 6, 0.3); text-align: center; white-space: normal; transition: opacity 0.25s; }
   .brain-found b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
   .brain-found .brain-dim { font-size: 14px; margin-top: 3px; }
   .brain-found .snip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; }
-  .brain-found .fresh { position: absolute; left: 50%; top: -11px; transform: translateX(-50%); padding: 2px 9px; border-radius: 9px; background: var(--b-lamp); color: var(--b-on); font-size: 13px; line-height: 1.3; white-space: nowrap; }
+  .brain-found .size { position: absolute; left: 10px; top: -13px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 14px; background: hsl(var(--h) 38% 38%); color: #fffaf0; font-family: var(--b-serif); font-size: 15px; font-weight: 700; line-height: 28px; }
+  .brain-found .fresh { position: absolute; right: 8px; top: -11px; padding: 2px 9px; border-radius: 9px; background: var(--b-lamp); color: var(--b-on); font-size: 13px; line-height: 1.4; white-space: nowrap; }
   .brain-found.left { opacity: 0.35; }
-  /* The cups stand on the slab, above their labels. */
-  .brain-found .cup { position: absolute; left: 50%; bottom: calc(100% + 15px); translate: -42% 0; width: auto; height: auto; overflow: visible; animation: brain-slide 0.42s calc(var(--i) * 70ms) cubic-bezier(.2,.8,.3,1.15) both; filter: drop-shadow(0 5px 3px rgba(40, 22, 12, 0.28)); }
-  .cup .china { fill: #fdf8ec; }
-  .cup .rim { fill: #efe5d2; }
-  .cup .ear { fill: none; stroke: #f3e9d8; stroke-width: 7; }
-  .cup .coffee { fill: #5b3520; }
-  .cup .band { fill: hsl(var(--h) 38% 40%); }
-  .cup text { fill: #fffaf0; font-family: var(--b-serif); font-size: 19px; font-weight: 700; }
-  .cup .steam { stroke-width: 3; animation: brain-steam 2.6s ease-out infinite; }
-  .brain-found.taken .cup { scale: 1.12; transition: scale 0.4s; transform-origin: 50% 100%; }
+  .brain-found .cup { position: absolute; left: 50%; bottom: calc(100% + 2px); pointer-events: none; animation: brain-slide 0.55s calc(var(--i) * 80ms) cubic-bezier(.2,.75,.3,1) both; }
+  .cup img { display: block; width: 100%; height: 100%; max-width: none; border-radius: 0; }
+  .brain-abend & .cup img { filter: brightness(0.95) sepia(0.28) saturate(1.25); }
+  .brain-nacht & .cup img { filter: brightness(0.88) sepia(0.36) saturate(1.3); }
+  .cup .coffee { position: absolute; width: 0; height: 0; }
+  .brain-found.taken .cup { scale: 1.14; transition: scale 0.45s; transform-origin: 50% 100%; }
   .dive { position: absolute; width: 100px; height: 100px; border-radius: 50%; background: radial-gradient(circle, #4a2917 55%, #6d4327 80%, #b98352 94%, #d9ab74); will-change: transform; }
-  @media (prefers-reduced-motion: reduce) { .brain-cafe .head, .brain-cafe .eyes, .brain-found .cup, .cup .steam { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .brain-found .cup { animation: none; } .steam { display: none; } }
 
-  .brain-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; max-width: 1200px; margin: 0 auto; padding: 6px; border-radius: 14px; background: var(--b-sheet); box-shadow: var(--b-shadow); }
+  .brain-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; width: 100%; max-width: 1240px; margin: 0 auto; padding: 5px; border-radius: 16px; background: color-mix(in srgb, var(--b-sheet) 93%, transparent); box-shadow: 0 14px 40px rgba(30, 14, 6, 0.34); }
   &.asked .brain-deck, &.asked .brain-hero > .brain-chips { display: none; }
   .brain-card { background: var(--b-card); border: 0; border-radius: 14px; box-shadow: var(--b-shadow); padding: 14px 18px 16px; margin-bottom: 14px; }
   .brain-deck .brain-card { margin: 0; padding: 6px 16px; border: 0; border-radius: 0; background: none; box-shadow: none; }
-  .brain-deck .brain-slot, .brain-deck .brain-act, .brain-deck .brain-task { min-height: 37px; }
-  .brain-deck .brain-box { height: 37px; }
+  .brain-deck .brain-slot, .brain-deck .brain-act, .brain-deck .brain-task { min-height: 33px; }
+  .brain-deck .brain-box { height: 33px; }
+  .brain-deck .brain-card:first-child { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-content: start; }
+  .brain-deck .brain-card:first-child > .brain-row, .brain-deck .brain-act:nth-child(2) { grid-column: 1 / -1; }
   .brain-deck .brain-card + .brain-card { border-left: 1px solid var(--b-line); }
   .brain-card > .brain-btn { margin-top: 10px; }
   .brain-card > .brain-chips { margin: 10px 0 0; }
@@ -538,14 +482,10 @@ body.brain-fade { transition: --b-wall 5s, --b-wall-2 5s, --b-sheet 5s, --b-rais
   @container (min-width: 901px) {
   }
   @container (max-width: 940px) {
-    .brain-order:has(> :only-child) { justify-content: center; }
     .brain-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
-    .brain-cafe { grid-template-columns: 1fr; grid-template-rows: auto minmax(300px, 1fr); max-height: none; margin-top: 0; }
-    .brain-cafe > svg { position: relative; inset: auto; width: 100%; height: 0; min-height: min(100%, 560px); align-self: end; grid-row: 2; }
-    .brain-cafe::before { height: 190px; }
-    .brain-hero.brain-hero { grid-column: 1; grid-row: 1; justify-self: center; margin: 10px 0 18px; }
-    .brain-hero::before { left: 62%; top: auto; bottom: -20px; width: 30px; height: 24px; clip-path: polygon(0 0, 100% 0, 30% 100%); }
+    .brain-cafe { justify-content: center; min-height: 560px; }
     .brain-order { padding-left: 0; }
+    .brain-hero.brain-hero { max-width: 620px; }
     .brain-deck .brain-card:nth-child(odd) { border-left: 0; }
     .brain-nav button:not(.on) span:first-child { display: none; }
   }
@@ -646,11 +586,8 @@ input.brain-topics.brain-topics { width: 100%; height: 44px; border-radius: 22px
 .brain-routine .brain-row.acts input[type="text"] { flex-basis: 190px; }
 .brain-routine.brain-routine .add { display: block; margin: 10px 0 12px; border-style: dashed; }
 
-@keyframes brain-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.500% { transform: scaleY(0.1); } }
-@keyframes brain-breathe { 50% { transform: translateY(2.5px); } }
-@keyframes brain-pour { 0% { stroke-dashoffset: 26; } 25%, 75% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -26; } }
-@keyframes brain-steam { 0% { opacity: 0; transform: translateY(8px); } 40% { opacity: 0.6; } 100% { opacity: 0; transform: translateY(-14px); } }
-@keyframes brain-slide { from { opacity: 0; transform: translateX(-70px); } }
+@keyframes brain-steam { 0% { opacity: 0; transform: translateY(16px) scale(0.7, 0.6); } 35% { opacity: 0.85; } 100% { opacity: 0; transform: translate(7px, -44px) scale(1.7, 1.25) rotate(9deg); } }
+@keyframes brain-slide { from { opacity: 0; transform: translateX(90px); } }
 
 /* Optional: the rest of Obsidian in the same colours. Everything there is derived from this palette. */
 body.brain-look { --font-interface-theme: var(--b-sans); --font-text-theme: var(--b-sans); --h1-font: var(--b-serif); --h2-font: var(--b-serif); --h3-font: var(--b-serif); --inline-title-font: var(--b-serif); --h1-weight: 400; --h2-weight: 400; --h3-weight: 700; --inline-title-weight: 400; }

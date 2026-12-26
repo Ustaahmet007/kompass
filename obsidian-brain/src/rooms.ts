@@ -62,7 +62,7 @@ export class RoomView extends ItemView {
   /** The test someone is learning for, and whether they are in the middle of the cards. */
   private exam: string | null = null
   private practising = false
-  /** Moves the sun in the window of the café. Then what the start page was drawn for, whether cups are on the counter, and how to skip the wait for one. */
+  /** Blends the café into the light of this hour. Then what the start page was drawn for, whether cups are on the table, and how to skip the wait for one. */
   private sky: (() => void) | null = null
   private hurry: (() => void) | null = null
   private moment = ''
@@ -222,7 +222,7 @@ export class RoomView extends ItemView {
   }
   private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   private called(f: TFile) { return f.extension === INK_EXT ? topicOf(f) || subjectOf(f) || 'Mitschrift' : f.basename }
-  /** The barista makes it, puts the cup on the counter, and in the cup is the note. `ready` is there already if someone chose a size. */
+  /** The order is made, the cup comes to the table, and in the cup is the note. `ready` is there already if someone chose a size. */
   private async serve(f: TFile, at?: number, ready?: HTMLElement) {
     const { run } = this, cafe = this.body.querySelector<HTMLElement>('.brain-cafe')
     if (this.hurry) return
@@ -237,14 +237,14 @@ export class RoomView extends ItemView {
       if (!cup) {
         this.tell(`Einmal ${subjectOf(f) || this.called(f)}, kommt sofort.`)
         cafe.addClass('brews')
-        if (await pause(1250)) return
+        if (await pause(700)) return
         cafe.removeClass('brews')
         cup = this.cups([{ f, at }])[0]
       }
       this.tell('Bitte sehr!', this.called(f))
       cafe.addClass('gives')
       cup.addClass('taken')
-      if (await pause(750)) return
+      if (await pause(900)) return
       // Into the cup.
       const c = cup.querySelector('.coffee')!.getBoundingClientRect(), h = this.contentEl.getBoundingClientRect(), dive = this.contentEl.createDiv('brain-air top').createDiv('dive')
       const x = c.left + c.width / 2 - h.left, y = c.top + c.height / 2 - h.top, far = Math.hypot(Math.max(x, h.width - x), Math.max(y, h.height - y)) / 50
@@ -259,9 +259,9 @@ export class RoomView extends ItemView {
       this.hurry = null
     }
   }
-  /** What the barista says instead of the question. */
+  /** What the card says instead of the question. */
   private tell(say: string, more = '') {
-    // The counter keeps its height, or everything on it would jump.
+    // The table keeps its height, or everything on it would jump.
     const counter = this.body.querySelector<HTMLElement>('.brain-counter')
     if (!this.asked && counter) counter.style.minHeight = `${counter.offsetHeight}px`
     this.asked = true
@@ -270,14 +270,15 @@ export class RoomView extends ItemView {
     this.body.querySelector('.brain-hero > .brain-dim')?.setText(more)
     this.body.querySelector('.brain-answer')?.replaceChildren()
   }
-  /** Cups on the counter. The more pages, the bigger the cup. */
+  /** Cups on the table. The more pages, the bigger the cup. */
   private cups(list: { f: TFile; at?: number; text?: string; note?: string }[]) {
     const host = this.body.querySelector<HTMLElement>('.brain-order')!, pages = (f: TFile) => this.plugin.pdf.pages(f)
     host.empty()
     return [...list].sort((a, b) => pages(a.f) - pages(b.f)).map(({ f, at, text, note }, i) => {
       const b = tint(this.app, host.createEl('button', { cls: 'brain-found' }), subjectOf(f))
       b.style.setProperty('--i', String(i))
-      drawCup(b, list.length === 1 ? 1 : i, list.length === 1 ? '' : ['S', 'M', 'L', 'XL'][i])
+      drawCup(b, list.length === 1 ? 1 : i)
+      if (list.length > 1) b.createSpan({ cls: 'size', text: ['S', 'M', 'L', 'XL'][i] })
       b.createEl('b', { text: this.called(f) })
       b.createDiv({ cls: 'brain-dim', text: [f.extension === INK_EXT ? niceDay(dayOf(f)) : f.extension === 'pdf' ? 'PDF' : 'Notiz', at && `Seite ${at}`].filter(Boolean).join(' · ') })
       if (text) b.createDiv({ cls: 'brain-dim snip', text })
@@ -305,9 +306,9 @@ export class RoomView extends ItemView {
       s.createEl('button', { cls: 'brain-btn main', text: 'Fächer anlegen' }).onclick = () => plugin.setup()
     }
 
-    // Behind the counter the barista, on it the cups, and its front is the menu.
+    // You sit at the table. Cups are served on it, and the menu lies in front of you.
+    this.sky = drawCafe(b)
     const cafe = b.createDiv('brain-cafe')
-    this.sky = drawCafe(cafe)
     const hero = cafe.createDiv('brain-hero')
     hero.createEl('h1', { text: now.say })
     hero.createDiv({ cls: 'brain-dim', text: now.ask })
@@ -333,8 +334,6 @@ export class RoomView extends ItemView {
       this.asked = false
       this.contentEl.removeClass('asked')
     }
-    line.addEventListener('focus', () => cafe.addClass('listens'))
-    line.addEventListener('blur', () => cafe.removeClass('listens'))
 
     const deck = counter.createDiv('brain-deck')
     const add = this.card(deck, 'Hinzufügen', '', () => plugin.add())
@@ -352,7 +351,6 @@ export class RoomView extends ItemView {
     const d = this.card(deck, 'Zu tun', due.length ? String(due.length) : '', () => void this.go('aufgaben'))
     if (!due.length) d.createDiv({ cls: 'brain-dim', text: 'Nichts fällig.' })
     due.slice(0, 3).forEach((t) => this.taskRow(d, t))
-    if (due.length > 3) d.createDiv({ cls: 'brain-dim', text: `und ${due.length - 3} weitere` })
     const exams = tasks.filter((t) => isExam(t) && t.due && daysUntil(t.due) >= 0)
     const x = this.card(deck, exams.length > 1 ? 'Nächste Tests' : 'Nächster Test', '', () => void this.go('lernen'))
     if (!exams.length) x.createDiv({ cls: 'brain-dim', text: 'Keiner eingetragen.' })
@@ -374,14 +372,13 @@ export class RoomView extends ItemView {
     }
     const c = this.card(deck, list.length ? name : 'Stundenplan', list.length ? `bis ${clock(Math.max(...list.map((s) => s.to)))}` : '', () => void this.go('mitschriften'))
     if (!list.length) return void c.createDiv({ cls: 'brain-dim', text: 'Trag deinen Stundenplan ein: Zahnrad → Brain → Stundenplan.' })
-    for (const s of list.slice(0, 4)) {
+    for (const s of list.slice(0, 3)) {
       const on = name === 'Heute' && s.from <= min, r = c.createDiv(`brain-slot${on ? ' on' : ''}`)
       r.createEl('b', { text: s.subject })
       r.createSpan({ cls: 'brain-dim', text: on ? `bis ${clock(s.to)}` : clock(s.from) })
       const known = all.find((x) => x.toLowerCase() === s.subject.toLowerCase())
       if (known) r.onclick = () => this.offer(known, this.body.querySelector<HTMLElement>('.brain-answer')!)
     }
-    if (list.length > 4) c.createDiv({ cls: 'brain-dim', text: `und ${list.length - 4} weitere` })
   }
   private learn(t: Task) { this.exam = examKey(t); return this.go('lernen') }
   private visit(to: Goal) {
@@ -391,7 +388,7 @@ export class RoomView extends ItemView {
     void this.go(to as Room)
   }
 
-  /** Someone ordered. One clear answer is made at once, otherwise the barista asks for the size. */
+  /** Someone ordered. One clear answer is made at once, otherwise the question is which size. */
   private async answer(v: string, box: HTMLElement) {
     const { app, plugin, run } = this, w = wish(v, subjects(app), this.slots())
     const tasks = w.kind === 'learn' ? await openTasks(app) : []
@@ -427,7 +424,7 @@ export class RoomView extends ItemView {
   private found(box: HTMLElement, list: { f: TFile; at?: number; text?: string; note?: string }[], subject: string | null, say: string, asked: string) {
     const { plugin } = this, top = list.slice(0, 4)
     ;(document.activeElement as HTMLElement | null)?.blur()
-    this.tell(say, top.length > 1 ? 'Je größer der Becher, desto mehr Seiten.' : '')
+    this.tell(say, top.length > 1 ? 'Je größer die Tasse, desto mehr Seiten.' : '')
     // Without a search the newest comes first.
     if (top.length > 1 && !top.some((t) => t.note)) top[0] = { ...top[0], note: 'frisch' }
     this.cups(top)

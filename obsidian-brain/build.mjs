@@ -7,6 +7,7 @@ await build({
   target: 'es2021',
   minify: true,
   external: ['obsidian'],
+  loader: { '.webp': 'dataurl' },
   logLevel: 'info',
 })
 // Older iPads don't understand nested rules, so they are flattened here.

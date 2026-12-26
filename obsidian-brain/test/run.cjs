@@ -332,7 +332,7 @@ const parts = {
     await home()
     await say('letzte Stunde HWE')
     await pg.waitForFunction(() => app.workspace.getActiveFile()?.path.startsWith('HWE/'))
-    ok('im Café bestellen: sie macht es, stellt den Becher hin, ein Tipp kürzt ab')
+    ok('im Café bestellen: die Tasse kommt an den Tisch, ein Tipp kürzt ab')
 
     await home()
     await say('Physik')
@@ -341,7 +341,7 @@ const parts = {
     assert.equal(await h1(), 'Physik, gern. Welche Größe?')
     assert.equal(await pg.textContent('.brain-found:has(.fresh) b'), 'Wellen', 'the newest is fresh')
     // Four sizes, and more pages never come in a smaller cup.
-    const cups = await pg.evaluate(() => [...document.querySelectorAll('.brain-found')].map((b) => [b.querySelector('text').textContent, b.querySelector('.cup').getBoundingClientRect().height, b.querySelector('b').textContent, b.scrollWidth - b.clientWidth]))
+    const cups = await pg.evaluate(() => [...document.querySelectorAll('.brain-found')].map((b) => [b.querySelector('.size').textContent, b.querySelector('.cup').getBoundingClientRect().height, b.querySelector('b').textContent, b.querySelector('b').scrollWidth - b.querySelector('b').clientWidth]))
     assert.deepEqual(cups.map((c) => c[0]), ['S', 'M', 'L', 'XL'])
     assert(cups.every((c, i) => !i || c[1] > cups[i - 1][1]) && cups.every((c) => c[3] <= 0) && cups.some((c) => c[2] === 'Versuch'), JSON.stringify(cups))
     const pages = await pg.evaluate((n) => n.map((x) => brain.pdf.pages(app.vault.getFiles().find((f) => f.path.startsWith('Physik/') && f.basename.endsWith(x)))), cups.map((c) => c[2]))
@@ -1066,17 +1066,17 @@ const parts = {
     }
     ok('das Licht folgt der Sonne, auch an einem anderen Ort, mit Abendrot dazwischen')
 
-    // In the window of the café the sun moves with the hour and is gone at night. The colours follow slowly.
+    // The painted room goes through the day with the sun, in many small steps. The colours follow slowly.
     await cmd('raum-zentrale')
-    await pg.waitForSelector('.brain-cafe .sun')
-    const sonne = async (t) => { await at(t); await pause(5300); return pg.evaluate(() => { const c = document.querySelector('.brain-cafe'), [, x, y] = c.querySelector('.sun').getAttribute('transform').match(/\(([\d.-]+) ([\d.-]+)/); return { x: +x, y: +y, sun: +c.querySelector('.sun').style.opacity, moon: +c.querySelector('.moon').style.opacity } }) }
-    const mittag = await sonne('2026-12-25T10:00Z'), spaet = await sonne('2026-12-25T14:10Z')
-    assert(spaet.x > mittag.x + 40 && spaet.y > mittag.y + 60 && mittag.sun === 1 && mittag.moon === 0, JSON.stringify([mittag, spaet]))
+    await pg.waitForSelector('.brain-view img')
+    const raum = async (t) => { await at(t); await pause(5300); return pg.evaluate(() => { const [d, a, n] = document.querySelectorAll('.brain-view img'); return { loaded: [d, a, n].every((x) => x.naturalWidth === 1800), abend: +a.style.opacity, nacht: +n.style.opacity, off: [d, a, n].map((x) => x.hasClass('off')) } }) }
+    assert.deepEqual(await raum('2026-12-25T10:00Z'), { loaded: true, abend: 0, nacht: 0, off: [false, true, true] })
+    const spaet = await raum('2026-12-25T13:35Z'), rot = await raum('2026-12-25T14:10Z')
+    assert(spaet.abend > 0.05 && spaet.abend < rot.abend && rot.abend > 0.6 && spaet.nacht === 0, JSON.stringify([spaet, rot]))
     assert.equal(await phase(), 'abend theme-dark')
     await shot('abendrot')
-    const nachts = await sonne('2026-12-25T18:00Z')
-    assert.deepEqual([nachts.sun, nachts.moon], [0, 1])
-    ok('im Fenster steht die Sonne, wo sie wirklich steht')
+    assert.deepEqual(await raum('2026-12-25T18:00Z'), { loaded: true, abend: 1, nacht: 1, off: [true, true, false] })
+    ok('das Café geht mit der Sonne durch den Tag')
     await at('2026-12-26T10:00Z')
     assert.equal(await now(), 'brain-tag theme-light')
     assert(await pg.evaluate(() => document.body.hasClass('brain-fade')))

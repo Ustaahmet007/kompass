@@ -59,7 +59,7 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Licht
 
-Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads. Im Fenster des Cafés steht die Sonne, wo sie gerade wirklich steht, abends wird es orange und violett, danach brennen die Lampen.
+Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads. Das Café geht langsam mit: am Tag Sonne auf dem Tisch, abends ein orange-violetter Himmel über dem See, danach Mond und Lampenlicht.
 
 - **Lampe oben rechts:** Mit der Sonne, Wie das iPad, Immer Tag, Immer Abendrot oder Immer Nacht.
 - Unter Einstellungen → Brain lässt sich abschalten, dass auch der Rest von Obsidian diese Farben bekommt.
@@ -82,7 +82,7 @@ Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seit
 
 ## Zentrale: das Café
 
-Hinter der Theke steht eine Barista. Sie fragt passend zu Uhrzeit und Stundenplan, und du sagst ihr in einem Satz, was du brauchst. Dann macht sie es, und im Becher ist die Notiz. Passt mehreres, fragt sie nach der Größe: Je größer der Becher, desto mehr Seiten, und **frisch** ist das Neueste. Ein Tipp auf den Bildschirm kürzt das Warten ab. Das geht ohne Claude und kostet nichts.
+Du sitzt in einem Café am Fenster, draußen liegt ein See. Auf der Karte steht eine Frage, passend zu Uhrzeit und Stundenplan, und du bestellst in einem Satz, was du brauchst. Dann kommt eine Tasse, und darin ist die Notiz. Passt mehreres, heißt es „Welche Größe?": Je größer die Tasse, desto mehr Seiten, und **frisch** ist das Neueste. Ein Tipp auf den Bildschirm kürzt das Warten ab. Das geht ohne Claude und kostet nichts.
 
 | Du schreibst | Es passiert |
 |---|---|
