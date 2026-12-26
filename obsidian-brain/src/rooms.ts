@@ -1,7 +1,7 @@
 import { Component, ItemView, MarkdownRenderer, Menu, Notice, TFile, ViewStateResult, WorkspaceLeaf, debounce, setIcon } from 'obsidian'
 import { lamp } from './light'
 import {
-  Card, INK_EXT, Task, addDays, cards, daysUntil, ensureFolder, filesOf, finishTask, hash, isExam, iso, links, noSwipe, notesOf, openTasks, pad, parseIso, projects, relDays,
+  Card, INK_EXT, Task, addDays, cards, daysUntil, ensureFolder, filesOf, finishTask, hash, isExam, iso, links, noSwipe, openTasks, pad, parseIso, projects, relDays,
 } from './data'
 import { Goal, clock, lastTime, moment, notesFor, when, wish } from './ask'
 import { getKey } from './claude'
@@ -9,12 +9,13 @@ import { CardsModal } from './exam'
 import { ContentModal, chosenFiles, examKey, examSubject, isPlanNote, labelOf, planPath } from './plan'
 import { TaskModal, lineInput, taskForm } from './form'
 import { Hit, search } from './search'
-import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf } from './lessons'
+import { SubjectModal, dayOf, readPlan, file, inkFiles, niceDay, subjectOf, subjects, topicOf, tint } from './lessons'
 import { preview, writeOn } from './ink'
 import { Reader, booksOf, drawShelf } from './book'
 import { Tab, drawDay } from './day'
 import { isFree, planWeek, mondayOf, slotsOn, tally } from './week'
-import { Sky, fitCanvas, shapePicker } from './universe'
+import { fitCanvas } from './universe'
+import { drawCafe, drawCup } from './cafe'
 import type BrainPlugin from './main'
 
 export const VIEW_ROOM = 'brain-room'
@@ -37,6 +38,7 @@ export const MAIN: Room[] = ['zentrale', 'tag', 'mitschriften', 'aufgaben', 'ler
 /** Rooms that have become part of another one. Old tabs still ask for them. */
 const MOVED: Record<string, Room> = { recherche: 'mitschriften', karten: 'lernen' }
 
+const SIZE = 'Welche Größe?'
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Rooms that show what is in the notes and so change with them. */
@@ -60,8 +62,9 @@ export class RoomView extends ItemView {
   /** The test someone is learning for, and whether they are in the middle of the cards. */
   private exam: string | null = null
   private practising = false
-  /** The galaxy of the start page, what it was drawn for, and whether an answer is on screen. */
-  private sky: Sky | null = null
+  /** Moves the sun in the window of the café. Then what the start page was drawn for, whether cups are on the counter, and how to skip the wait for one. */
+  private sky: (() => void) | null = null
+  private hurry: (() => void) | null = null
   private moment = ''
   private asked = false
   /** What "Mein Tag" shows, and the book that lies open. */
@@ -95,13 +98,14 @@ export class RoomView extends ItemView {
       check()
     }, 1500, true)
     const check = () => {
-      if (!this.contentEl.isShown() || this.asked || this.practising || this.sky?.flying || this.sky?.pinching || (this.room === 'mitschriften' && this.query) || this.contentEl.querySelector('.drags')) return
+      this.sky?.()
+      if (!this.contentEl.isShown() || this.asked || this.practising || this.hurry || (this.room === 'mitschriften' && this.query) || this.contentEl.querySelector('.drags')) return
       if (!(this.stale || this.day !== iso() || (this.room === 'zentrale' && this.moment !== this.lesson()))) return
       // Don't redraw under someone who is typing; the next check catches up.
       const at = document.activeElement
       if (!(this.contentEl.contains(at) && /^(INPUT|TEXTAREA)$/.test(at!.tagName))) this.draw(true)
     }
-    this.registerDomEvent(window, 'brain-light' as keyof WindowEventMap, () => { if (this.room === 'mitschriften' && !(this.contentEl.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement!.tagName))) this.draw(true) })
+    this.registerDomEvent(window, 'brain-light' as keyof WindowEventMap, () => { this.sky?.(); if (this.room === 'mitschriften' && !(this.contentEl.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement!.tagName))) this.draw(true) })
     this.registerEvent(this.app.metadataCache.on('resolved', changed))
     this.registerEvent(this.app.vault.on('delete', changed))
     this.registerEvent(this.app.vault.on('rename', changed))
@@ -121,7 +125,8 @@ export class RoomView extends ItemView {
   private stop() {
     this.reader?.close()
     this.reader = null
-    this.sky?.stop()
+    this.sky = null
+    this.hurry?.()
     cancelAnimationFrame(this.raf)
     window.clearInterval(this.tick)
     this.removeChild(this.md)
@@ -149,7 +154,7 @@ export class RoomView extends ItemView {
       if (on) window.setTimeout(() => { nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2 })
     }
     // Tapping a room again leads back to its first page.
-    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; this.reading = null; this.tab = 'heute'; this.week = 0; this.sky?.whole(0); void this.go(r) })
+    for (const r of MAIN) tab(ROOMS[r][1], ROOMS[r][0], r === this.room, () => { this.query = ''; this.exam = null; this.reading = null; this.tab = 'heute'; this.week = 0; void this.go(r) })
     const extra = !MAIN.includes(this.room)
     tab(extra ? ROOMS[this.room][1] : 'ellipsis', extra ? ROOMS[this.room][0] : 'Mehr', extra, (e) => {
       const m = new Menu()
@@ -157,9 +162,8 @@ export class RoomView extends ItemView {
       m.showAtMouseEvent(e)
     })
     this.asked = this.practising = false
-    el.removeClass('asked', 'flying', 'forms', 'reads')
+    el.removeClass('asked', 'reads')
     el.toggleClass('home', this.room === 'zentrale')
-    if (this.room !== 'zentrale') this.sky?.whole(0)
     this.body = el.createDiv(`brain-body room-${this.room}`)
     const run = this.run
     const done = () => { if (run === this.run) el.scrollTop = this.room === 'claude' ? el.scrollHeight : top }
@@ -210,27 +214,85 @@ export class RoomView extends ItemView {
   private now() { return isFree(this.plugin.settings.routine, iso()) ? [] : this.slots() }
   /** Changes when a lesson begins or ends, or the part of the day. */
   private lesson() { const m = moment(this.now(), [], []); return m.say }
-  /** Opens a note by flying to its star first. */
-  private async fly(f: TFile, at?: number) {
-    const { run } = this
-    this.contentEl.addClass('flying')
-    await this.sky?.to(f)
-    if (run !== this.run) return
-    this.show(f, at)
-    // Out of sight it goes back, ready for the next time.
-    window.setTimeout(() => { this.contentEl.removeClass('flying'); if (run === this.run) { this.sky?.home(); this.reset?.() } }, 600)
-  }
   private reset: (() => void) | null = null
+  /** Waits, unless someone taps because it takes too long. */
+  private wait(ms: number) {
+    if (this.still) ms = Math.min(ms, 150)
+    return new Promise<void>((done) => { const t = window.setTimeout(done, ms); this.hurry = () => { window.clearTimeout(t); done() } })
+  }
+  private still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  private called(f: TFile) { return f.extension === INK_EXT ? topicOf(f) || subjectOf(f) || 'Mitschrift' : f.basename }
+  /** The barista makes it, puts the cup on the counter, and in the cup is the note. `ready` is there already if someone chose a size. */
+  private async serve(f: TFile, at?: number, ready?: HTMLElement) {
+    const { run } = this, cafe = this.body.querySelector<HTMLElement>('.brain-cafe')
+    if (this.hurry) return
+    if (!cafe) return void this.show(f, at)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    let skip = false
+    const pause = async (ms: number) => { if (!skip) await this.wait(ms); const gone = run !== this.run; this.hurry = gone ? null : () => { skip = true }; return gone }
+    const faster = () => { skip = true; this.hurry?.() }
+    this.contentEl.addEventListener('pointerdown', faster)
+    try {
+      let cup = ready ?? null
+      if (!cup) {
+        this.tell(`Einmal ${subjectOf(f) || this.called(f)}, kommt sofort.`)
+        cafe.addClass('brews')
+        if (await pause(1250)) return
+        cafe.removeClass('brews')
+        cup = this.cups([{ f, at }])[0]
+      }
+      this.tell('Bitte sehr!', this.called(f))
+      cafe.addClass('gives')
+      cup.addClass('taken')
+      if (await pause(750)) return
+      // Into the cup.
+      const c = cup.querySelector('.coffee')!.getBoundingClientRect(), h = this.contentEl.getBoundingClientRect(), dive = this.contentEl.createDiv('brain-air top').createDiv('dive')
+      const x = c.left + c.width / 2 - h.left, y = c.top + c.height / 2 - h.top, far = Math.hypot(Math.max(x, h.width - x), Math.max(y, h.height - y)) / 50
+      dive.setCssStyles({ left: `${x - 50}px`, top: `${y - 50}px` })
+      dive.animate([{ transform: 'scale(.2)', opacity: 0.4 }, { opacity: 1, offset: 0.25 }, { transform: `scale(${far * 1.06})`, opacity: 1 }], { duration: this.still || skip ? 1 : 430, easing: 'cubic-bezier(.6,0,.75,.4)', fill: 'forwards' })
+      if (await pause(430)) return
+      this.show(f, at)
+      // Out of sight everything is put away, ready for the next order.
+      window.setTimeout(() => { dive.parentElement?.remove(); if (run === this.run) this.reset?.() }, 600)
+    } finally {
+      this.contentEl.removeEventListener('pointerdown', faster)
+      this.hurry = null
+    }
+  }
+  /** What the barista says instead of the question. */
+  private tell(say: string, more = '') {
+    // The counter keeps its height, or everything on it would jump.
+    const counter = this.body.querySelector<HTMLElement>('.brain-counter')
+    if (!this.asked && counter) counter.style.minHeight = `${counter.offsetHeight}px`
+    this.asked = true
+    this.contentEl.addClass('asked')
+    this.body.querySelector('.brain-hero h1')?.setText(say)
+    this.body.querySelector('.brain-hero > .brain-dim')?.setText(more)
+    this.body.querySelector('.brain-answer')?.replaceChildren()
+  }
+  /** Cups on the counter. The more pages, the bigger the cup. */
+  private cups(list: { f: TFile; at?: number; text?: string; note?: string }[]) {
+    const host = this.body.querySelector<HTMLElement>('.brain-order')!, pages = (f: TFile) => this.plugin.pdf.pages(f)
+    host.empty()
+    return [...list].sort((a, b) => pages(a.f) - pages(b.f)).map(({ f, at, text, note }, i) => {
+      const b = tint(this.app, host.createEl('button', { cls: 'brain-found' }), subjectOf(f))
+      b.style.setProperty('--i', String(i))
+      drawCup(b, list.length === 1 ? 1 : i, list.length === 1 ? '' : ['S', 'M', 'L', 'XL'][i])
+      b.createEl('b', { text: this.called(f) })
+      b.createDiv({ cls: 'brain-dim', text: [f.extension === INK_EXT ? niceDay(dayOf(f)) : f.extension === 'pdf' ? 'PDF' : 'Notiz', at && `Seite ${at}`].filter(Boolean).join(' · ') })
+      if (text) b.createDiv({ cls: 'brain-dim snip', text })
+      if (note) b.createSpan({ cls: 'fresh', text: note })
+      b.onclick = () => { if (!this.hurry) { host.findAll('.brain-found').forEach((x) => x.toggleClass('left', x !== b)); void this.serve(f, at, b) } }
+      return b
+    })
+  }
 
   private async zentrale(run: number) {
     const { app, plugin } = this
     this.moment = this.lesson()
-    const files = notesOf(app), all = subjects(app), plan = this.slots()
+    const all = subjects(app), plan = this.slots()
     await plugin.pdf.ready()
     if (run !== this.run) return
-    this.sky ??= new Sky(() => plugin.settings.universe, (f) => plugin.pdf.pages(f), (f) => void (this.contentEl.hasClass('forms') ? this.reset?.() : f ? this.fly(f) : plugin.universe()))
-    this.sky.show(this.contentEl, files, links(app))
-    this.sky.home()
     await plugin.keepPlans()
     await planWeek(plugin, mondayOf(new Date()))
     const tasks = await openTasks(app)
@@ -243,7 +305,10 @@ export class RoomView extends ItemView {
       s.createEl('button', { cls: 'brain-btn main', text: 'Fächer anlegen' }).onclick = () => plugin.setup()
     }
 
-    const hero = b.createDiv('brain-hero')
+    // Behind the counter the barista, on it the cups, and its front is the menu.
+    const cafe = b.createDiv('brain-cafe')
+    this.sky = drawCafe(cafe)
+    const hero = cafe.createDiv('brain-hero')
     hero.createEl('h1', { text: now.say })
     hero.createDiv({ cls: 'brain-dim', text: now.ask })
     const line = lineInput(hero, 'Zum Beispiel: Physik von gestern', 'arrow-up', (v) => void this.answer(v, box))
@@ -252,14 +317,26 @@ export class RoomView extends ItemView {
     const learn = now.exam && !now.now && daysUntil(now.exam.due!) <= 7
     chip('pencil', now.now && now.subject ? `${now.subject} mitschreiben` : 'Mitschreiben', () => plugin.ink(), learn && !now.subject ? '' : 'main')
     const last = now.subject && lastTime(app, now.subject)
-    if (last) chip('history', `Letztes Mal in ${now.subject}`, () => this.fly(last))
+    if (last) chip('history', `Letztes Mal in ${now.subject}`, () => this.serve(last))
     if (learn) chip('graduation-cap', 'Für den Test lernen', () => this.learn(now.exam!), now.subject ? '' : 'main')
     chip('circle-check-big', `Mein Tag: ${tally(plugin.settings.routine).p} %`, () => this.go('tag'))
-    chip('shapes', 'Form', () => this.forms())
     const box = hero.createDiv('brain-answer')
-    this.reset = () => { this.contentEl.removeClass('forms'); b.find('.brain-forms')?.remove(); box.empty(); line.value = ''; this.asked = false; this.contentEl.removeClass('asked'); this.sky?.home() }
+    const counter = b.createDiv('brain-counter'), order = counter.createDiv('brain-order')
+    this.reset = () => {
+      box.empty()
+      order.empty()
+      line.value = ''
+      cafe.removeClass('brews', 'gives')
+      hero.find('h1').setText(now.say)
+      hero.find('.brain-dim').setText(now.ask)
+      counter.style.minHeight = ''
+      this.asked = false
+      this.contentEl.removeClass('asked')
+    }
+    line.addEventListener('focus', () => cafe.addClass('listens'))
+    line.addEventListener('blur', () => cafe.removeClass('listens'))
 
-    const deck = b.createDiv('brain-deck')
+    const deck = counter.createDiv('brain-deck')
     const add = this.card(deck, 'Hinzufügen', '', () => plugin.add())
     const act = (icon: string, text: string, fn: () => unknown) => {
       const r = add.createDiv('brain-act')
@@ -285,14 +362,6 @@ export class RoomView extends ItemView {
       r.createSpan({ cls: 'brain-dim', text: relDays(daysUntil(t.due!)) })
       r.onclick = () => this.learn(t)
     }
-  }
-  /** The question steps aside, so that the stars can be seen moving to their new places. */
-  private forms() {
-    this.asked = true // no redrawing while someone is choosing
-    this.contentEl.addClass('forms')
-    const p = this.body.createDiv('brain-forms')
-    shapePicker(p, this.plugin)
-    p.createEl('button', { cls: 'brain-btn main', text: 'Fertig' }).onclick = () => this.reset?.()
   }
   /** The lessons that are still to come today, otherwise those of the next school day. */
   private lessons(deck: HTMLElement, plan: ReturnType<typeof readPlan>, all: string[]) {
@@ -322,7 +391,7 @@ export class RoomView extends ItemView {
     void this.go(to as Room)
   }
 
-  /** Someone typed what they need. One clear answer opens by itself, otherwise the best ones shine and wait for a tap. */
+  /** Someone ordered. One clear answer is made at once, otherwise the barista asks for the size. */
   private async answer(v: string, box: HTMLElement) {
     const { app, plugin, run } = this, w = wish(v, subjects(app), this.slots())
     const tasks = w.kind === 'learn' ? await openTasks(app) : []
@@ -337,48 +406,36 @@ export class RoomView extends ItemView {
     if (!w.words) {
       const list = notesFor(app, w.subject, w.day)
       const one = w.latest ? lastTime(app, w.subject) : w.day && list.length === 1 ? list[0] : null
-      if (one) return void this.fly(one)
+      if (one) return void this.serve(one)
       if (w.subject && !w.day) return this.offer(w.subject, box)
-      return this.found(box, list.map((f) => ({ f })), w.subject, list.length ? `${w.day ? niceDay(w.day) : 'Zuletzt'}:` : `Von diesem Tag ist ${w.subject ? `in ${w.subject} ` : ''}nichts da.`, v)
+      return this.found(box, list.map((f) => ({ f })), w.subject, list.length ? `${w.day ? niceDay(w.day) : 'Zuletzt'}, gern. ${SIZE}` : `Von diesem Tag ist ${w.subject ? `in ${w.subject} ` : ''}nichts da.`, v)
     }
-    this.contentEl.addClass('asked')
-    this.asked = true
-    box.empty()
+    this.tell('Einen Moment, ich sehe nach.')
     const info = box.createDiv({ cls: 'brain-dim', text: 'Ich suche …' })
     const hits = (await search(app, `${w.subject ?? ''} ${w.words}`, plugin.pdf, (nr, of) => run === this.run && info.setText(`Ich lese deine PDFs zum ersten Mal (${nr} von ${of}) …`)))
       .filter((h) => !w.day || when(h.file) === w.day)
     if (run !== this.run || !box.contains(info)) return
-    if (hits[0] && (w.latest || hits.length === 1 || hits[0].score >= hits[1].score * 1.6)) return void this.fly(hits[0].file, hits[0].page)
-    this.found(box, hits.map((h) => ({ f: h.file, at: h.page, text: h.snippet })), w.subject, hits.length ? 'Meinst du eins davon?' : `Zu „${w.words}" habe ich nichts gefunden.`, v)
+    if (hits[0] && (w.latest || hits.length === 1 || hits[0].score >= hits[1].score * 1.6)) return void this.serve(hits[0].file, hits[0].page)
+    this.found(box, hits.map((h, i) => ({ f: h.file, at: h.page, text: h.snippet, note: i ? '' : 'passt am besten' })), w.subject, hits.length ? `Davon haben wir mehrere. ${SIZE}` : `„${w.words}" haben wir leider nicht.`, v)
   }
   private offer(subject: string | null, box: HTMLElement, say = '') {
     // Own lessons first, then the rest.
     const all = notesFor(this.app, subject), ink = (f: TFile) => f.extension === INK_EXT
     const list = [...all.filter(ink), ...all.filter((f) => !ink(f))]
-    this.found(box, list.map((f) => ({ f })), subject, say || (list.length ? `Das hast du in ${subject}:` : `In ${subject} ist noch nichts.`), '')
+    this.found(box, list.map((f) => ({ f })), subject, say || (list.length > 1 ? `${subject}, gern. ${SIZE}` : list.length ? `Das hast du in ${subject}:` : `In ${subject} ist noch nichts.`), '')
   }
-  private found(box: HTMLElement, list: { f: TFile; at?: number; text?: string }[], subject: string | null, say: string, asked: string) {
-    const { plugin } = this, top = list.slice(0, 5)
-    this.asked = true
-    this.contentEl.addClass('asked')
-    box.empty()
-    const head = box.createDiv('brain-row')
-    head.createEl('b', { cls: 'brain-grow', text: say })
-    const x = head.createEl('button', { cls: 'brain-tool', attr: { 'aria-label': 'Schließen' } })
-    setIcon(x, 'x')
-    x.onclick = () => this.reset?.()
-    for (const { f, at, text } of top) {
-      const r = box.createDiv('brain-found')
-      r.createEl('b', { text: f.extension === INK_EXT ? topicOf(f) || subjectOf(f) || 'Mitschrift' : f.basename })
-      r.createDiv({ cls: 'brain-dim', text: [subjectOf(f), f.extension === INK_EXT ? niceDay(dayOf(f)) : f.extension === 'pdf' ? 'PDF' : 'Notiz', at && `Seite ${at}`].filter(Boolean).join(' · ') })
-      if (text) r.createDiv({ cls: 'brain-dim snip', text })
-      r.onclick = () => void this.fly(f, at)
-    }
+  private found(box: HTMLElement, list: { f: TFile; at?: number; text?: string; note?: string }[], subject: string | null, say: string, asked: string) {
+    const { plugin } = this, top = list.slice(0, 4)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    this.tell(say, top.length > 1 ? 'Je größer der Becher, desto mehr Seiten.' : '')
+    // Without a search the newest comes first.
+    if (top.length > 1 && !top.some((t) => t.note)) top[0] = { ...top[0], note: 'frisch' }
+    this.cups(top)
     const row = box.createDiv('brain-chips left')
+    row.createEl('button', { text: 'Etwas anderes', cls: 'back' }).onclick = () => this.reset?.()
+    if (list.length > top.length || (asked && !list.length)) row.createEl('button', { text: list.length ? `Alle ${list.length} zeigen` : 'In allen Mitschriften suchen' }).onclick = () => { this.query = asked; this.subject = asked ? null : subject; void this.go('mitschriften') }
     if (subject) row.createEl('button', { text: `${subject} mitschreiben` }).onclick = () => void plugin.ink(subject)
-    if (list.length > 5 || (asked && !list.length)) row.createEl('button', { text: list.length ? `Alle ${list.length} zeigen` : 'In allen Mitschriften suchen' }).onclick = () => { this.query = asked; this.subject = asked ? null : subject; void this.go('mitschriften') }
     if (asked && getKey(this.app)) row.createEl('button', { text: 'Claude fragen' }).onclick = () => { void this.go('claude'); void plugin.talk.send(asked) }
-    if (top.length || subject) this.sky?.look(subject, top.map((t) => t.f))
   }
 
   // ---------- Mein Tag and Lesen ----------

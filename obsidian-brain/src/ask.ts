@@ -87,11 +87,11 @@ export function moment(plan: Slot[], all: string[], tasks: Task[], now = new Dat
   const known = (s?: Slot) => all.find((x) => x.toLowerCase() === s?.subject.toLowerCase()) ?? null
   const on = lessonAt(plan, now), next = nextLesson(plan, now), exam = tasks.find((t) => isExam(t) && t.due && daysUntil(t.due) >= 0) ?? null
   const min = now.getHours() * 60 + now.getMinutes()
-  if (on) return { say: on.from > min ? `Gleich hast du ${on.subject}.` : `Du hast gerade ${on.subject}.`, ask: 'Mitschreiben, oder brauchst du etwas anderes?', subject: known(on), now: true, exam }
-  if (next) return { say: `Um ${clock(next.from)} hast du ${next.subject}.`, ask: 'Was brauchst du?', subject: known(next), now: false, exam }
-  if (exam && daysUntil(exam.due!) <= 7) return { say: `${exam.text} ist ${relDays(daysUntil(exam.due!))}.`, ask: 'Dafür lernen, oder brauchst du etwas anderes?', subject: null, now: false, exam }
+  if (on) return { say: on.from > min ? `Gleich hast du ${on.subject}.` : `Du hast gerade ${on.subject}.`, ask: 'Mitschreiben, oder darf es etwas anderes sein?', subject: known(on), now: true, exam }
+  if (next) return { say: `Um ${clock(next.from)} hast du ${next.subject}.`, ask: 'Was darf es sein?', subject: known(next), now: false, exam }
+  if (exam && daysUntil(exam.due!) <= 7) return { say: `${exam.text} ist ${relDays(daysUntil(exam.due!))}.`, ask: 'Dafür lernen, oder darf es etwas anderes sein?', subject: null, now: false, exam }
   const open = tasks.filter((t) => t.due && daysUntil(t.due) <= 1).length
-  if (open) return { say: `Bis morgen ${open === 1 ? 'ist noch eine Aufgabe' : `sind noch ${open} Aufgaben`} offen.`, ask: 'Was brauchst du?', subject: null, now: false, exam }
+  if (open) return { say: `Bis morgen ${open === 1 ? 'ist noch eine Aufgabe' : `sind noch ${open} Aufgaben`} offen.`, ask: 'Was darf es sein?', subject: null, now: false, exam }
   const h = now.getHours()
-  return { say: h < 11 ? 'Guten Morgen.' : h < 18 ? 'Hallo.' : 'Guten Abend.', ask: 'Was brauchst du?', subject: null, now: false, exam }
+  return { say: h < 11 ? 'Guten Morgen.' : h < 18 ? 'Hallo.' : 'Guten Abend.', ask: 'Was darf es sein?', subject: null, now: false, exam }
 }

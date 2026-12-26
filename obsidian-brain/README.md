@@ -1,6 +1,6 @@
 # Brain für Obsidian
 
-Ein Plugin, das Obsidian am iPad zur Zentrale macht: Dashboard, 3D-Universum in sieben Formen (Universum, Gehirn, Stadt, Baum, Blumenwiese, Lichterkette, Sternbilder), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Aufgaben, Lernkarten und Fokus-Timer.
+Ein Plugin, das Obsidian am iPad zur Zentrale macht: ein Café als Startseite, 3D-Universum in sieben Formen (Universum, Gehirn, Stadt, Baum, Blumenwiese, Lichterkette, Sternbilder), Mitschreiben mit dem Apple Pencil, Recherche in Notizen und PDFs, Aufgaben, Lernkarten und Fokus-Timer.
 
 ## Am iPad installieren
 
@@ -59,10 +59,9 @@ Auf platform.claude.com einen API-Schlüssel erstellen und unter Einstellungen �
 
 ## Licht
 
-Am Tag fällt Sonne durchs Fenster, rund um den Sonnenuntergang wird es orange und violett, in der Nacht brennt die Lampe. Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads.
+Brain richtet sich nach Sonnenauf- und -untergang, den Ort nimmt es aus der Zeitzone des iPads. Im Fenster des Cafés steht die Sonne, wo sie gerade wirklich steht, abends wird es orange und violett, danach brennen die Lampen.
 
-- **Lampe oben rechts antippen:** die Sonne geht weiter: Tag, Abendrot, Nacht. Beim nächsten Wechsel zu Tag oder Nacht übernimmt wieder die echte Sonne.
-- **Lampe gedrückt halten:** Mit der Sonne, Wie das iPad, Immer Tag, Immer Abendrot oder Immer Nacht.
+- **Lampe oben rechts:** Mit der Sonne, Wie das iPad, Immer Tag, Immer Abendrot oder Immer Nacht.
 - Unter Einstellungen → Brain lässt sich abschalten, dass auch der Rest von Obsidian diese Farben bekommt.
 
 Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font License, siehe `src/fonts`).
@@ -81,21 +80,21 @@ Die Schriften Averia Serif Libre und Alegreya Sans liegen bei (SIL Open Font Lic
 
 Bücher sind PDFs im Ordner `Bücher`. Zieh eine Ecke, dann faltet sich die Seite wie Papier, oder tipp auf den Rand. Brain merkt sich die Seite, und wer lange genug liest, hat das Lesen für heute abgehakt. Gedanken zu einer Seite landen in einer Notiz neben dem Buch. Das Papier wird mit der Lampe dunkel, oder du wählst es selbst. Zwei Finger oder ein Doppeltipp in die Mitte vergrößern, dann schiebst du die Seite mit einem Finger. Ein Tipp ganz am Rand blättert auch vergrößert weiter.
 
-## Zentrale: sag, was du brauchst
+## Zentrale: das Café
 
-Im Hintergrund dreht sich deine Galaxie. Brain fragt passend zu Uhrzeit und Stundenplan, und du antwortest in einem Satz. Die Galaxie dreht sich dann, bis der richtige Stern vorne ist, zoomt hinein, und die Datei geht auf. Ein Tipp kürzt den Flug ab. Mit zwei Fingern zoomst du auch selbst hinein, der runde Knopf rechts oben zeigt wieder alles. Das geht ohne Claude und kostet nichts.
+Hinter der Theke steht eine Barista. Sie fragt passend zu Uhrzeit und Stundenplan, und du sagst ihr in einem Satz, was du brauchst. Dann macht sie es, und im Becher ist die Notiz. Passt mehreres, fragt sie nach der Größe: Je größer der Becher, desto mehr Seiten, und **frisch** ist das Neueste. Ein Tipp auf den Bildschirm kürzt das Warten ab. Das geht ohne Claude und kostet nichts.
 
 | Du schreibst | Es passiert |
 |---|---|
 | `Physik von gestern`, `letzte Stunde Mathe` | diese Mitschrift geht auf |
 | `Heft über Pendel` | die beste Fundstelle, in PDFs gleich auf der richtigen Seite |
-| `Physik` | das Neueste aus diesem Fach zur Auswahl |
+| `Physik` | „Welche Größe?": das Neueste aus diesem Fach |
 | `HÜ Mathe Nr. 5 bis morgen` | wird eingetragen, mit Fach und Datum |
 | `Physik Test` | Lernplan, Unterlagen und Lernkarten für den Test |
 
-Bei mehreren guten Treffern leuchten sie auf, und du wählst einen aus.
+## Universum 3D
 
-Über **Form** wechselst du das Aussehen:
+Unter **Mehr → Universum 3D** ist jede Notiz ein Punkt. Über **Anpassen** wechselst du die Form:
 
 | Form | Was du siehst |
 |---|---|
